@@ -1,0 +1,21 @@
+[package]
+name = "frabi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+directories = "6"
+image = { version = "0.25", default-features = false, features = ["ico", "png", "jpeg", "webp"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+walkdir = "2"
+
+[dependencies.bevy]
+version = "0.17.3"
+default-features = false
+features = ["std", "async_executor", "multi_threaded", "bevy_winit", "bevy_gilrs", "bevy_ui_render", "bevy_log", "default_font", "x11", "wayland", "png", "jpeg"]
