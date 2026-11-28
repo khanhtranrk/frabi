@@ -39,3 +39,7 @@ See the [user guide](docs/user-guide.md) for Urabi setup, runtime tools,
 storage, and troubleshooting. The [architecture guide](docs/architecture.md)
 documents the CLI contract and the game launch lifecycle. See
 [AGENTS.md](AGENTS.md) for build and verification commands.
+
+## Contributing
+
+All changes follow an issue-first, pull-request-based workflow. See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
