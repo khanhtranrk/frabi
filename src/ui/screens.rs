@@ -356,7 +356,7 @@ fn details(parent: &mut ChildSpawnerCommands, game: &GameCard, library: &Library
             } else {
                 label(body, library.running_label(), 20., ACCENT);
             }
-            label(body, "Esc / B  Back", 17., TEXT);
+            label(body, "M / Y  Manage     Esc / B  Back", 17., TEXT);
         });
 }
 

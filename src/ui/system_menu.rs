@@ -18,18 +18,26 @@ pub enum SystemMenu {
     },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Input {
     Open,
     Back,
     Up,
     Down,
     Accept,
+    Left,
+    Right,
+    Manage,
+    Tools,
 }
 
 impl SystemMenu {
     pub fn handle(&mut self, input: Input) -> Option<SystemAction> {
         use Input::*;
         use SystemMenu::*;
+        if matches!(input, Left | Right | Manage | Tools) {
+            return None;
+        }
         *self = match (&*self, input) {
             (Closed, Open) => Actions(0),
             (Actions(_), Back | Open) => Closed,
@@ -59,7 +67,7 @@ impl SystemMenu {
                 },
                 Accept,
             ) => return Some(ACTIONS[*action].0),
-            (Closed, _) => Closed,
+            _ => return None,
         };
         None
     }

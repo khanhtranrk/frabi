@@ -246,7 +246,6 @@ const TEXT: Color = Color::srgb(0.95, 0.97, 1.);
 const MUTED: Color = Color::srgb(0.64, 0.71, 0.81);
 const ACCENT: Color = Color::srgb(0.59, 0.93, 0.80);
 const INK: Color = Color::srgb(0.04, 0.09, 0.12);
-const PANEL: Color = Color::srgb(0.09, 0.14, 0.21);
 const ROW: Color = Color::srgb(0.14, 0.20, 0.29);
 
 pub fn render(mut commands: Commands, modal: Res<Modal>, overlay: Single<Entity, With<Overlay>>) {
