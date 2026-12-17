@@ -1,4 +1,4 @@
-use crate::{label, system::SystemAction};
+use crate::{hints, label, system::SystemAction};
 use bevy::prelude::*;
 
 const ACTIONS: [(SystemAction, &str); 3] = [
@@ -130,12 +130,12 @@ pub fn render(
                                 row(panel, name, confirmed);
                             }
                         }
-                        label(
-                            panel,
-                            "Enter / A   Select      Esc / B   Back",
-                            17.,
-                            Color::WHITE,
-                        );
+                        let kind = if matches!(*menu, SystemMenu::Confirm { .. }) {
+                            hints::HintKind::SystemConfirm
+                        } else {
+                            hints::HintKind::System
+                        };
+                        hints::bar(panel, kind, Color::WHITE, 17.);
                     });
             });
         });

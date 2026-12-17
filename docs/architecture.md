@@ -28,8 +28,11 @@ environment must match between the launch and status commands.
 ## Render and background work
 
 Bevy updates selection borders and labels in place when navigating within
-a library page. Artwork is decoded on demand on the task pool. Visible
-textures are cached for the active screen and released as its contents change.
+a library page. Artwork is decoded on demand on the task pool and retained in
+a bounded least-recently-used cache shared by tabs, pagination and details.
+Cached textures appear directly instead of replaying fade-in; catalog or
+artwork refreshes clear the cache and memory pressure evicts artwork outside
+the current view.
 
 Drabi commands run on background tasks, including add, install and install
 output capture. One command runs at a time while its modal displays progress.
@@ -38,3 +41,9 @@ selected game ID; artwork refreshes clear the texture cache so rewritten files
 reload. Forms and confirmations use modal state, and file selection uses an
 in-app picker backed by `std::fs::read_dir`. The optional power menu keeps
 confirmation in the UI and sends authorized requests through logind.
+
+Input hints remember whether the last input came from a keyboard or a
+controller and render only that device's key or button glyphs. Hint bars update
+in place when the active device changes, without rebuilding artwork. Controller
+names select PlayStation face glyphs for DualShock/DualSense devices and Xbox
+glyphs otherwise.

@@ -1,4 +1,4 @@
-use crate::{forms::PickerKind, label, modal::Nav};
+use crate::{forms::PickerKind, hints, label, modal::Nav};
 use bevy::prelude::*;
 use std::path::{Path, PathBuf};
 
@@ -204,12 +204,7 @@ pub fn render(parent: &mut ChildSpawnerCommands, picker: &PickerState) {
             ))
             .with_children(|line| label(line, &row.label, 18., color));
     }
-    label(
-        parent,
-        "Up / Down  Browse     Enter / A  Open or select     Esc / B  Back",
-        15.,
-        MUTED,
-    );
+    hints::bar(parent, hints::HintKind::Picker, MUTED, 15.);
 }
 
 #[cfg(test)]
