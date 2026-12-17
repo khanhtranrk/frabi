@@ -1,5 +1,6 @@
 use crate::{
     drabi::{AddSpec, InstallSpec},
+    forms::{self, FormState},
     label,
 };
 use bevy::prelude::*;
@@ -176,6 +177,7 @@ pub enum Modal {
     Closed,
     Menu(MenuState),
     Confirm(ConfirmState),
+    Form(FormState),
     Output(OutputState),
 }
 
@@ -241,6 +243,7 @@ pub fn render(mut commands: Commands, modal: Res<Modal>, overlay: Single<Entity,
                             row(panel, &confirm.action.label(), confirm.confirmed);
                             label(panel, "Enter / A  Select     Esc / B  Back", 16., MUTED);
                         }
+                        Modal::Form(form) => forms::render(panel, form),
                         Modal::Output(output) => {
                             label(panel, &output.title, 30., TEXT);
                             label(panel, &output.message, 18., MUTED);

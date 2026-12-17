@@ -1,4 +1,6 @@
 mod drabi;
+#[path = "ui/forms.rs"]
+mod forms;
 #[path = "ui/modal.rs"]
 mod modal;
 #[path = "ui/screens.rs"]
