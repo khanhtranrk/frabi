@@ -2,8 +2,8 @@
 
 Frabi is a fullscreen, controller-friendly launcher for games registered in
 [Drabi](https://github.com/khanhtranrk/drabi). It shows local SteamGridDB
-artwork, recently played games, and desktop applications. Frabi also works
-as the Station client for the Urabi compositor.
+artwork and recently played games, and manages the Drabi library through
+Drabi's CLI. Frabi also works as the Station client for the Urabi compositor.
 
 ## Quick start
 
@@ -28,12 +28,19 @@ Frabi for the current user, run `cargo install --path . --locked`.
 | Select, play, or open | Enter | A |
 | Go back | Escape | B |
 | Switch tabs | Q / E | LB / RB |
+| Manage the selected game | M | Y |
+| Open Tools | T | X |
 | Open the optional system menu | F1 | Start |
 
-The **Library** and **Recently played** tabs show Drabi games.
-**Applications** shows visible XDG desktop entries, including Drabi game
-shortcuts. **Settings** contains display and audio controls, library order,
-and an optional artwork transition.
+The **Library** and **Recently played** tabs show Drabi games. On the game
+details screen, **Manage** offers artwork refresh, shortcut creation and
+removal, uninstall and removal of the registration. **Tools** offers Add game,
+Install game, runtime diagnostics and UMU updates. Destructive actions ask
+for confirmation, and their Drabi output is shown when they finish.
+
+Text fields such as ID, Name, paths and arguments need a keyboard. Controller
+and D-pad navigate fields and toggles; file and folder paths open an in-app
+picker instead of an external dialog.
 
 See the [user guide](docs/user-guide.md) for Urabi setup, runtime tools,
 storage, and troubleshooting. The [architecture guide](docs/architecture.md)

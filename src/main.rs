@@ -1,9 +1,10 @@
-mod applications;
 mod drabi;
-#[path = "ui/hardware.rs"]
-mod hardware;
-#[path = "ui/hardware_settings.rs"]
-mod hardware_settings;
+#[path = "ui/forms.rs"]
+mod forms;
+#[path = "ui/modal.rs"]
+mod modal;
+#[path = "ui/picker.rs"]
+mod picker;
 #[path = "ui/screens.rs"]
 mod screens;
 mod system;
@@ -12,9 +13,9 @@ mod system_menu;
 #[path = "ui/textures.rs"]
 mod textures;
 
-use anyhow::{Context, Result};
-use applications::Application;
+use anyhow::Result;
 use bevy::{
+    input::{ButtonState, keyboard::KeyboardInput},
     prelude::*,
     tasks::{IoTaskPool, Task, block_on, poll_once},
     window::{MonitorSelection, PrimaryWindow, WindowCloseRequested, WindowMode},
@@ -23,7 +24,6 @@ use bevy::{
 use clap::Parser;
 use drabi::{GameCard, Running};
 use std::{
-    fs::File,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -34,46 +34,23 @@ use system::SystemAction;
 enum Screen {
     Library,
     Recent,
-    Applications,
-    Settings,
 }
 
 impl Screen {
-    const TABS: [(Self, &'static str); 4] = [
+    const TABS: [(Self, &'static str); 2] = [
         (Self::Library, "Library"),
         (Self::Recent, "Recently played"),
-        (Self::Applications, "Applications"),
-        (Self::Settings, "Settings"),
     ];
 }
 
 #[derive(Resource)]
 struct Library {
     games: Vec<GameCard>,
-    applications: Vec<Application>,
     running: Running,
     entries: Vec<usize>,
     selected: usize,
     screen: Screen,
     details: bool,
-    preferences: Preferences,
-    preferences_path: Option<PathBuf>,
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(default)]
-struct Preferences {
-    recent_first: bool,
-    motion: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            recent_first: false,
-            motion: true,
-        }
-    }
 }
 
 impl Library {
@@ -83,7 +60,7 @@ impl Library {
                 self.screen != Screen::Recent || self.games[index].last_played.is_some()
             })
             .collect();
-        if self.screen == Screen::Recent || self.preferences.recent_first {
+        if self.screen == Screen::Recent {
             self.entries
                 .sort_by_key(|&index| std::cmp::Reverse(self.games[index].last_played));
         }
@@ -94,6 +71,20 @@ impl Library {
         self.entries
             .get(self.selected)
             .map(|&index| &self.games[index])
+    }
+
+    fn replace_games(&mut self, games: Vec<GameCard>) {
+        let selected_id = self.selected_game().map(|game| game.id.clone());
+        self.games = games;
+        self.browse();
+        if let Some(id) = selected_id
+            && let Some(index) = self
+                .entries
+                .iter()
+                .position(|&index| self.games[index].id == id)
+        {
+            self.selected = index;
+        }
     }
 
     fn running_label(&self) -> String {
@@ -109,19 +100,6 @@ impl Library {
             }
             Running::Busy => "Game session busy".into(),
         }
-    }
-
-    fn save_preferences(&self) -> Result<()> {
-        if let Some(path) = &self.preferences_path {
-            let parent = path
-                .parent()
-                .context("Missing Station settings directory")?;
-            std::fs::create_dir_all(parent)?;
-            let mut file = tempfile::NamedTempFile::new_in(parent)?;
-            serde_json::to_writer(file.as_file_mut(), &self.preferences)?;
-            file.persist(path)?;
-        }
-        Ok(())
     }
 }
 
@@ -165,26 +143,15 @@ fn main() -> Result<()> {
     if options.system {
         system::require_unprivileged()?;
     }
-    let paths = directories::BaseDirs::new().context("Cannot determine XDG directories")?;
     let games = drabi::library(&options.drabi)?;
-    let applications = applications::discover(paths.home_dir());
     let running = drabi::running(&options.drabi)?;
-    let preferences_path = paths.config_dir().join("frabi/preferences.json");
-    let preferences = File::open(&preferences_path)
-        .or_else(|_| File::open(paths.config_dir().join("drabi/station.json")))
-        .ok()
-        .and_then(|file| serde_json::from_reader(file).ok())
-        .unwrap_or_default();
     let mut library = Library {
         games,
-        applications,
         running,
         entries: Vec::new(),
         selected: 0,
         screen: Screen::Library,
         details: false,
-        preferences,
-        preferences_path: Some(preferences_path),
     };
     library.browse();
 
@@ -197,8 +164,8 @@ fn main() -> Result<()> {
     app.insert_resource(library)
         .insert_resource(controls)
         .init_resource::<Layout>()
-        .init_resource::<hardware_settings::State>()
-        .init_resource::<hardware_settings::Jobs>()
+        .init_resource::<modal::Modal>()
+        .init_resource::<modal::Job>()
         .init_resource::<textures::Cache>()
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive(Duration::from_millis(32)),
@@ -221,12 +188,9 @@ fn main() -> Result<()> {
                 measure,
                 refresh_running,
                 navigate,
-                hardware_settings::tick,
-                screens::render.run_if(
-                    resource_changed::<Library>
-                        .or(resource_changed::<Layout>)
-                        .or(resource_changed::<hardware_settings::State>),
-                ),
+                poll_job,
+                screens::render.run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
+                modal::render.run_if(resource_changed::<modal::Modal>),
                 screens::update_focus
                     .run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
                 textures::update,
@@ -255,8 +219,30 @@ fn main() -> Result<()> {
 fn setup(mut commands: Commands, system: Option<Res<system_menu::SystemMenu>>) {
     commands.spawn(Camera2d);
     commands.spawn((screens::Root, screens::fullscreen()));
+    commands.spawn((modal::Overlay, screens::fullscreen()));
     if system.is_some() {
         commands.spawn((system_menu::Overlay, screens::fullscreen()));
+    }
+}
+
+fn poll_job(
+    mut job: ResMut<modal::Job>,
+    mut modal: ResMut<modal::Modal>,
+    mut library: ResMut<Library>,
+    mut textures: ResMut<textures::Cache>,
+) {
+    if let Some((title, result)) = job.poll() {
+        let message = match result {
+            Ok(result) => {
+                if let Some(games) = result.games {
+                    library.replace_games(games);
+                    textures.clear();
+                }
+                result.message
+            }
+            Err(error) => format!("{error:#}"),
+        };
+        *modal = modal::Modal::Output(modal::OutputState { title, message });
     }
 }
 
@@ -312,25 +298,50 @@ fn label(parent: &mut ChildSpawnerCommands, text: impl Into<String>, size: f32, 
     ));
 }
 
+fn start_action(
+    job: &mut modal::Job,
+    modal: &mut modal::Modal,
+    action: modal::PendingAction,
+    program: PathBuf,
+) {
+    let title = action.label();
+    job.start(action, program);
+    *modal = modal::Modal::Output(modal::OutputState {
+        title,
+        message: "Working…".into(),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
 fn navigate(
     (keyboard, controllers): (Res<ButtonInput<KeyCode>>, Query<&Gamepad>),
     mut close: MessageReader<WindowCloseRequested>,
-    (layout, mut hardware, mut jobs): (
-        Res<Layout>,
-        ResMut<hardware_settings::State>,
-        ResMut<hardware_settings::Jobs>,
-    ),
+    mut typed: MessageReader<KeyboardInput>,
+    layout: Res<Layout>,
     mut library: ResMut<Library>,
     controls: Res<Controls>,
     menu: Option<ResMut<system_menu::SystemMenu>>,
+    mut modal: ResMut<modal::Modal>,
+    mut job: ResMut<modal::Job>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    use forms::{FormOutcome, FormState};
+    use modal::{
+        ConfirmOutcome, ConfirmState, MenuAction, MenuOutcome, MenuState, Modal, OutputState,
+        PendingAction,
+    };
+    use picker::PickerOutcome;
     use system_menu::{Input, SystemMenu};
     let pressed = |button| controllers.iter().any(|pad| pad.just_pressed(button));
     if close.read().next().is_some() {
         exit.write(AppExit::Success);
         return;
     }
+    let typed: String = typed
+        .read()
+        .filter(|event| event.state == ButtonState::Pressed)
+        .filter_map(|event| event.text.as_ref().map(|text| text.to_string()))
+        .collect();
     let input = if keyboard.just_pressed(KeyCode::Escape) || pressed(GamepadButton::East) {
         Some(Input::Back)
     } else if menu.is_some()
@@ -341,8 +352,16 @@ fn navigate(
         Some(Input::Up)
     } else if keyboard.just_pressed(KeyCode::ArrowDown) || pressed(GamepadButton::DPadDown) {
         Some(Input::Down)
+    } else if keyboard.just_pressed(KeyCode::ArrowLeft) || pressed(GamepadButton::DPadLeft) {
+        Some(Input::Left)
+    } else if keyboard.just_pressed(KeyCode::ArrowRight) || pressed(GamepadButton::DPadRight) {
+        Some(Input::Right)
     } else if keyboard.just_pressed(KeyCode::Enter) || pressed(GamepadButton::South) {
         Some(Input::Accept)
+    } else if keyboard.just_pressed(KeyCode::KeyM) || pressed(GamepadButton::North) {
+        Some(Input::Manage)
+    } else if keyboard.just_pressed(KeyCode::KeyT) || pressed(GamepadButton::West) {
+        Some(Input::Tools)
     } else {
         None
     };
@@ -357,6 +376,171 @@ fn navigate(
         }
         return;
     }
+    if job.is_active() {
+        return;
+    }
+    if !matches!(*modal, Modal::Closed) {
+        let nav = input.and_then(|input| match input {
+            Input::Up => Some(modal::Nav::Up),
+            Input::Down => Some(modal::Nav::Down),
+            Input::Left => Some(modal::Nav::Left),
+            Input::Right => Some(modal::Nav::Right),
+            Input::Accept => Some(modal::Nav::Accept),
+            Input::Back => Some(modal::Nav::Back),
+            Input::Open | Input::Manage | Input::Tools => None,
+        });
+        match std::mem::replace(&mut *modal, Modal::Closed) {
+            Modal::Closed => {}
+            Modal::Menu(mut state) => {
+                if let Some(nav) = nav {
+                    match state.handle(nav) {
+                        MenuOutcome::None => *modal = Modal::Menu(state),
+                        MenuOutcome::Closed => {}
+                        MenuOutcome::Chosen(action) => {
+                            let id = state
+                                .game_id
+                                .clone()
+                                .or_else(|| library.selected_game().map(|game| game.id.clone()))
+                                .unwrap_or_default();
+                            let name = library
+                                .games
+                                .iter()
+                                .find(|game| game.id == id)
+                                .map(|game| game.name.clone())
+                                .unwrap_or_else(|| id.clone());
+                            let program = controls.drabi.clone();
+                            match action {
+                                MenuAction::RefreshArtwork => start_action(
+                                    &mut job,
+                                    &mut modal,
+                                    PendingAction::Artwork(id),
+                                    program,
+                                ),
+                                MenuAction::CreateShortcut => start_action(
+                                    &mut job,
+                                    &mut modal,
+                                    PendingAction::CreateShortcut(id),
+                                    program,
+                                ),
+                                MenuAction::RemoveShortcut => start_action(
+                                    &mut job,
+                                    &mut modal,
+                                    PendingAction::RemoveShortcut(id),
+                                    program,
+                                ),
+                                MenuAction::Uninstall => {
+                                    *modal = Modal::Confirm(ConfirmState::new(
+                                        "Uninstall game".into(),
+                                        format!("Uninstall {name}? Prefix files are kept."),
+                                        PendingAction::Uninstall { id, purge: false },
+                                    ));
+                                }
+                                MenuAction::RemoveGame => {
+                                    *modal = Modal::Confirm(ConfirmState::new(
+                                        "Remove game".into(),
+                                        format!("Remove {name} from the library?"),
+                                        PendingAction::Remove(id),
+                                    ));
+                                }
+                                MenuAction::AddGame => {
+                                    *modal = Modal::Form(FormState::add());
+                                }
+                                MenuAction::InstallGame => {
+                                    *modal = Modal::Form(FormState::install());
+                                }
+                                MenuAction::Doctor => start_action(
+                                    &mut job,
+                                    &mut modal,
+                                    PendingAction::Doctor,
+                                    program,
+                                ),
+                                MenuAction::Update => start_action(
+                                    &mut job,
+                                    &mut modal,
+                                    PendingAction::Update,
+                                    program,
+                                ),
+                            }
+                        }
+                    }
+                } else {
+                    *modal = Modal::Menu(state);
+                }
+            }
+            Modal::Confirm(mut state) => {
+                if let Some(nav) = nav {
+                    match state.handle(nav) {
+                        ConfirmOutcome::None => *modal = Modal::Confirm(state),
+                        ConfirmOutcome::Closed => {}
+                        ConfirmOutcome::Confirmed(action) => {
+                            start_action(&mut job, &mut modal, action, controls.drabi.clone());
+                        }
+                    }
+                } else {
+                    *modal = Modal::Confirm(state);
+                }
+            }
+            Modal::Form(mut form) => {
+                if !typed.is_empty() {
+                    form.text(&typed);
+                }
+                if keyboard.just_pressed(KeyCode::Backspace) {
+                    form.backspace();
+                }
+                if let Some(nav) = nav {
+                    match form.handle(nav) {
+                        FormOutcome::None => *modal = Modal::Form(form),
+                        FormOutcome::Cancel => {}
+                        FormOutcome::Browse { field, kind } => {
+                            let start = std::path::PathBuf::from(form.fields[field].value.trim());
+                            let start = (!start.as_os_str().is_empty()).then_some(start);
+                            let title = format!("Choose {}", form.fields[field].label);
+                            *modal = Modal::Picker {
+                                form,
+                                picker: picker::PickerState::new(title, field, kind, start),
+                            };
+                        }
+                        FormOutcome::Submit => match form.to_action() {
+                            Ok(action) => {
+                                start_action(&mut job, &mut modal, action, controls.drabi.clone());
+                            }
+                            Err(error) => {
+                                form.error = Some(error);
+                                *modal = Modal::Form(form);
+                            }
+                        },
+                    }
+                } else {
+                    *modal = Modal::Form(form);
+                }
+            }
+            Modal::Picker {
+                mut form,
+                mut picker,
+            } => {
+                if let Some(nav) = nav {
+                    match picker.handle(nav) {
+                        PickerOutcome::None => {
+                            *modal = Modal::Picker { form, picker };
+                        }
+                        PickerOutcome::Cancel => *modal = Modal::Form(form),
+                        PickerOutcome::Selected { field, path } => {
+                            form.fields[field].value = path.display().to_string();
+                            *modal = Modal::Form(form);
+                        }
+                    }
+                } else {
+                    *modal = Modal::Picker { form, picker };
+                }
+            }
+            Modal::Output(state) => {
+                if !matches!(input, Some(Input::Accept) | Some(Input::Back)) {
+                    *modal = Modal::Output(state);
+                }
+            }
+        }
+        return;
+    }
     if library.details {
         match input {
             Some(Input::Back) => library.details = false,
@@ -368,8 +552,22 @@ fn navigate(
                 let program = controls.drabi.clone();
                 launch(move || drabi::play(&program, &id));
             }
+            Some(Input::Manage) => {
+                if library.running != Running::Idle {
+                    *modal = Modal::Output(OutputState {
+                        title: "Manage game".into(),
+                        message: "A game is running. Close it first.".into(),
+                    });
+                } else if let Some(game) = library.selected_game() {
+                    *modal = Modal::Menu(MenuState::manage(game.id.clone()));
+                }
+            }
             _ => {}
         }
+        return;
+    }
+    if matches!(input, Some(Input::Tools)) {
+        *modal = Modal::Menu(MenuState::tools());
         return;
     }
     let tab = if keyboard.just_pressed(KeyCode::KeyQ) || pressed(GamepadButton::LeftTrigger) {
@@ -397,63 +595,8 @@ fn navigate(
         }
         return;
     }
-    let left = keyboard.just_pressed(KeyCode::ArrowLeft) || pressed(GamepadButton::DPadLeft);
-    let right = keyboard.just_pressed(KeyCode::ArrowRight) || pressed(GamepadButton::DPadRight);
-    if library.screen == Screen::Settings {
-        use hardware_settings::*;
-        let direction = i16::from(right) - i16::from(left);
-        match input {
-            Some(Input::Up) => library.selected = (library.selected + MOTION) % (MOTION + 1),
-            Some(Input::Down) => library.selected = (library.selected + 1) % (MOTION + 1),
-            Some(Input::Accept) if library.selected == REFRESH => jobs.refresh(),
-            Some(Input::Accept) if library.selected == SORT || library.selected == MOTION => {
-                if library.selected == SORT {
-                    library.preferences.recent_first = !library.preferences.recent_first;
-                } else {
-                    library.preferences.motion = !library.preferences.motion;
-                }
-                if let Err(error) = library.save_preferences() {
-                    eprintln!("warning: saving Station settings: {error:#}");
-                }
-            }
-            _ => match library.selected {
-                DEVICE if direction != 0 => hardware.cycle(direction),
-                BRIGHTNESS if direction != 0 => {
-                    if let Some(display) = hardware.display() {
-                        jobs.adjust_brightness(display, direction);
-                    }
-                }
-                VOLUME if direction != 0 => {
-                    if let Some(Ok(audio)) = hardware.audio.as_ref() {
-                        jobs.adjust_volume(audio, direction);
-                    }
-                }
-                MUTE if matches!(input, Some(Input::Accept)) => {
-                    if let Some(Ok(audio)) = hardware.audio.as_ref() {
-                        jobs.toggle_mute(audio);
-                    }
-                }
-                _ => {}
-            },
-        }
-        return;
-    }
-    if library.screen == Screen::Applications {
-        let count = library.applications.len();
-        if count > 0 {
-            match input {
-                Some(Input::Up) => library.selected = (library.selected + count - 1) % count,
-                Some(Input::Down) => library.selected = (library.selected + 1) % count,
-                Some(Input::Accept) => {
-                    let app = &library.applications[library.selected];
-                    let file = app.file.clone();
-                    launch(move || applications::open(&file));
-                }
-                _ => {}
-            }
-        }
-        return;
-    }
+    let left = matches!(input, Some(Input::Left));
+    let right = matches!(input, Some(Input::Right));
     let count = library.entries.len();
     if count == 0 {
         return;
@@ -470,5 +613,55 @@ fn navigate(
             Some(Input::Accept) => library.details = true,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reload_keeps_the_selected_game_id() {
+        let games: Vec<GameCard> = serde_json::from_value(serde_json::json!([
+            {"id": "a", "name": "A"},
+            {"id": "b", "name": "B"}
+        ]))
+        .unwrap();
+        let mut library = Library {
+            games,
+            running: Running::Idle,
+            entries: Vec::new(),
+            selected: 0,
+            screen: Screen::Library,
+            details: false,
+        };
+        library.browse();
+        library.selected = 1;
+        library.replace_games(
+            serde_json::from_value(serde_json::json!([
+                {"id": "b", "name": "B"},
+                {"id": "c", "name": "C"}
+            ]))
+            .unwrap(),
+        );
+        assert_eq!(library.selected_game().unwrap().id, "b");
+    }
+
+    #[test]
+    fn reload_to_an_empty_library_does_not_panic() {
+        let games: Vec<GameCard> =
+            serde_json::from_value(serde_json::json!([{"id": "a", "name": "A"}])).unwrap();
+        let mut library = Library {
+            games,
+            running: Running::Idle,
+            entries: Vec::new(),
+            selected: 0,
+            screen: Screen::Library,
+            details: false,
+        };
+        library.browse();
+        library.replace_games(Vec::new());
+        assert!(library.selected_game().is_none());
+        assert_eq!(library.selected, 0);
     }
 }

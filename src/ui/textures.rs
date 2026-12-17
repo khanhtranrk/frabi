@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Layout, Library};
+use crate::Layout;
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub enum Kind {
@@ -31,11 +31,16 @@ enum Texture {
 #[derive(Resource, Default)]
 pub struct Cache(HashMap<Artwork, Texture>);
 
+impl Cache {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 pub fn update(
     mut images: ResMut<Assets<Image>>,
     mut cache: ResMut<Cache>,
     mut slots: Query<(&Artwork, &ComputedNode, &mut ImageNode, &mut Node)>,
-    library: Res<Library>,
     time: Res<Time>,
     layout: Res<Layout>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -61,8 +66,7 @@ pub fn update(
         if let Texture::Ready(handle, size) = texture {
             if node.image != *handle {
                 node.image = handle.clone();
-                node.color
-                    .set_alpha(if library.preferences.motion { 0. } else { 1. });
+                node.color.set_alpha(0.);
             }
             if node.color.alpha() < 1. {
                 let opacity = (node.color.alpha() + time.delta_secs() * 6.).min(1.);
