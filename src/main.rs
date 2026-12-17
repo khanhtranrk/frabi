@@ -1,4 +1,6 @@
 mod drabi;
+#[path = "ui/modal.rs"]
+mod modal;
 #[path = "ui/screens.rs"]
 mod screens;
 mod system;
