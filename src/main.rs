@@ -560,13 +560,12 @@ fn navigate(
     if library.details {
         match input {
             Some(Input::Back) => library.details = false,
-            Some(Input::Accept)
-                if library.running == Running::Idle
-                    && let Some(game) = library.selected_game() =>
-            {
-                let id = game.id.clone();
-                let program = controls.drabi.clone();
-                launch(move || drabi::play(&program, &id));
+            Some(Input::Accept) if library.running == Running::Idle => {
+                if let Some(game) = library.selected_game() {
+                    let id = game.id.clone();
+                    let program = controls.drabi.clone();
+                    launch(move || drabi::play(&program, &id));
+                }
             }
             Some(Input::Manage) => {
                 if library.running != Running::Idle {
