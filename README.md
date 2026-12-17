@@ -32,6 +32,10 @@ Frabi for the current user, run `cargo install --path . --locked`.
 | Open Tools | T | X |
 | Open the optional system menu | F1 | Start |
 
+On-screen hints follow the last input device used. Controller hints show
+Xbox glyphs by default and PlayStation face glyphs when a DualShock or
+DualSense controller is detected.
+
 The **Library** and **Recently played** tabs show Drabi games. On the game
 details screen, **Manage** offers artwork refresh, shortcut creation and
 removal, uninstall and removal of the registration. **Tools** offers Add game,

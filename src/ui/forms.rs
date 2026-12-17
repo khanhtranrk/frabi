@@ -1,6 +1,6 @@
 use crate::{
     drabi::{AddSpec, InstallSpec, Runtime},
-    label,
+    hints, label,
     modal::{Nav, PendingAction},
 };
 use bevy::prelude::*;
@@ -259,13 +259,8 @@ pub fn render(parent: &mut ChildSpawnerCommands, form: &FormState) {
         let selected = form.selected == index;
         let (background, color) = if selected { (ACCENT, INK) } else { (ROW, TEXT) };
         let value = match field.kind {
-            FieldKind::Text => format!("{}{}", field.value, if selected { "_" } else { "" }),
-            FieldKind::Path(_) => {
-                format!(
-                    "{}{}",
-                    field.value,
-                    if selected { "_  (Enter: browse)" } else { "" }
-                )
+            FieldKind::Text | FieldKind::Path(_) => {
+                format!("{}{}", field.value, if selected { "_" } else { "" })
             }
             FieldKind::Toggle(_) => {
                 let text = if selected {
@@ -311,12 +306,7 @@ pub fn render(parent: &mut ChildSpawnerCommands, form: &FormState) {
     if let Some(error) = &form.error {
         label(parent, error, 16., ERROR);
     }
-    label(
-        parent,
-        "Up / Down  Field     Left / Right  Toggle     Enter / A  Activate     Esc / B  Cancel     (typing needs a keyboard)",
-        15.,
-        MUTED,
-    );
+    hints::bar(parent, hints::HintKind::Form, MUTED, 15.);
 }
 
 #[cfg(test)]

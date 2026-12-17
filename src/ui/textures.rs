@@ -5,11 +5,13 @@ use bevy::{
     window::PrimaryWindow,
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::{Path, PathBuf},
 };
 
 use crate::Layout;
+
+const CACHE_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub enum Kind {
@@ -22,18 +24,58 @@ pub enum Kind {
 #[derive(Component, Clone, Eq, Hash, PartialEq)]
 pub struct Artwork(pub PathBuf, pub Kind);
 
+impl Artwork {
+    fn estimated_bytes(&self) -> usize {
+        let (width, height) = match self.1 {
+            Kind::Cover => (520, 780),
+            Kind::Hero => (1600, 900),
+            Kind::Logo => (600, 220),
+            Kind::Icon => (256, 256),
+        };
+        width * height * 4
+    }
+}
+
 enum Texture {
     Pending(Task<Option<Image>>),
     Ready(Handle<Image>, Vec2),
     Invalid,
 }
 
+struct Entry {
+    texture: Texture,
+    bytes: usize,
+    last_used: u64,
+}
+
 #[derive(Resource, Default)]
-pub struct Cache(HashMap<Artwork, Texture>);
+pub struct Cache {
+    entries: HashMap<Artwork, Entry>,
+    bytes: usize,
+    tick: u64,
+}
 
 impl Cache {
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.entries.clear();
+        self.bytes = 0;
+    }
+
+    fn trim(&mut self, tick: u64) {
+        while self.bytes > CACHE_BYTES {
+            let Some(oldest) = self
+                .entries
+                .iter()
+                .filter(|(_, entry)| entry.last_used != tick)
+                .min_by_key(|(_, entry)| entry.last_used)
+                .map(|(artwork, _)| artwork.clone())
+            else {
+                break;
+            };
+            if let Some(entry) = self.entries.remove(&oldest) {
+                self.bytes = self.bytes.saturating_sub(entry.bytes);
+            }
+        }
     }
 }
 
@@ -45,28 +87,49 @@ pub fn update(
     layout: Res<Layout>,
     window: Single<&Window, With<PrimaryWindow>>,
 ) {
-    let mut visible = HashSet::new();
+    cache.tick = cache.tick.wrapping_add(1);
+    let tick = cache.tick;
+    let Cache {
+        entries,
+        bytes,
+        tick: _,
+    } = &mut *cache;
     for (artwork, computed, mut node, mut style) in &mut slots {
-        visible.insert(artwork.clone());
-        let texture = cache.0.entry(artwork.clone()).or_insert_with(|| {
-            let artwork = artwork.clone();
-            Texture::Pending(AsyncComputeTaskPool::get().spawn(async move { load(&artwork) }))
+        let estimate = artwork.estimated_bytes();
+        let entry = entries.entry(artwork.clone()).or_insert_with(|| Entry {
+            texture: Texture::Pending(AsyncComputeTaskPool::get().spawn({
+                let artwork = artwork.clone();
+                async move { load(&artwork) }
+            })),
+            bytes: estimate,
+            last_used: tick,
         });
-        if let Texture::Pending(task) = texture
+        entry.last_used = tick;
+        let was_pending = matches!(entry.texture, Texture::Pending(_));
+        if let Texture::Pending(task) = &mut entry.texture
             && let Some(result) = block_on(poll_once(task))
         {
-            *texture = match result {
+            entry.texture = match result {
                 Some(image) => {
+                    let byte_len = image.data.as_ref().map_or(0, Vec::len);
                     let size = image.size().as_vec2();
+                    *bytes = (*bytes)
+                        .saturating_sub(entry.bytes)
+                        .saturating_add(byte_len);
+                    entry.bytes = byte_len;
                     Texture::Ready(images.add(image), size)
                 }
-                None => Texture::Invalid,
+                None => {
+                    *bytes = (*bytes).saturating_sub(entry.bytes);
+                    entry.bytes = 0;
+                    Texture::Invalid
+                }
             };
         }
-        if let Texture::Ready(handle, size) = texture {
+        if let Texture::Ready(handle, size) = &entry.texture {
             if node.image != *handle {
                 node.image = handle.clone();
-                node.color.set_alpha(0.);
+                node.color.set_alpha(if was_pending { 0. } else { 1. });
             }
             if node.color.alpha() < 1. {
                 let opacity = (node.color.alpha() + time.delta_secs() * 6.).min(1.);
@@ -97,7 +160,7 @@ pub fn update(
             }
         }
     }
-    cache.0.retain(|artwork, _| visible.contains(artwork));
+    cache.trim(tick);
 }
 
 fn load(Artwork(path, kind): &Artwork) -> Option<Image> {
@@ -122,4 +185,53 @@ fn load(Artwork(path, kind): &Artwork) -> Option<Image> {
         true,
         RenderAssetUsages::default(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(bytes: usize, last_used: u64) -> Entry {
+        Entry {
+            texture: Texture::Invalid,
+            bytes,
+            last_used,
+        }
+    }
+
+    #[test]
+    fn cache_evicts_least_recently_used_artwork_over_budget() {
+        let mut cache = Cache::default();
+        let old = Artwork(PathBuf::from("old"), Kind::Cover);
+        let recent = Artwork(PathBuf::from("recent"), Kind::Cover);
+        cache
+            .entries
+            .insert(old.clone(), entry(CACHE_BYTES / 2 + 1, 1));
+        cache
+            .entries
+            .insert(recent.clone(), entry(CACHE_BYTES / 2 + 1, 2));
+        cache.bytes = CACHE_BYTES + 2;
+
+        cache.trim(3);
+
+        assert_eq!(cache.entries.len(), 1);
+        assert!(cache.entries.contains_key(&recent));
+        assert!(!cache.entries.contains_key(&old));
+        assert_eq!(cache.bytes, CACHE_BYTES / 2 + 1);
+    }
+
+    #[test]
+    fn cache_keeps_through_current_frame_artwork() {
+        let mut cache = Cache::default();
+        let current = Artwork(PathBuf::from("current"), Kind::Cover);
+        cache
+            .entries
+            .insert(current.clone(), entry(CACHE_BYTES + 1, 5));
+        cache.bytes = CACHE_BYTES + 1;
+
+        cache.trim(5);
+
+        assert!(cache.entries.contains_key(&current));
+        assert_eq!(cache.bytes, CACHE_BYTES + 1);
+    }
 }

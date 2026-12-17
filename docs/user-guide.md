@@ -12,6 +12,10 @@ and displays fallback tiles when artwork is missing.
 Use `frabi --drabi /path/to/drabi` if PATH resolves to an older Drabi
 installation. Paths in examples are placeholders for your installed binaries.
 
+On-screen hints follow the last device you used: keyboard keycaps for keyboard
+input, or Xbox/PlayStation button glyphs for a controller. Hints change in place
+as soon as input switches devices.
+
 ## Use Frabi in Urabi
 
 Set Urabi's Station command in its configuration

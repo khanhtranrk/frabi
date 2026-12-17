@@ -1,6 +1,5 @@
 use crate::{
-    GameCard, Layout, Library, Running, Screen, label,
-    system_menu::SystemMenu,
+    GameCard, Layout, Library, Running, Screen, hints, label,
     textures::{Artwork, Kind},
 };
 use bevy::{prelude::*, ui::widget::NodeImageMode};
@@ -51,7 +50,6 @@ pub fn render(
     library: Res<Library>,
     layout: Res<Layout>,
     root: Single<Entity, With<Root>>,
-    system: Option<Res<SystemMenu>>,
     mut current: Local<Option<View>>,
 ) {
     let view = if library.details {
@@ -68,41 +66,52 @@ pub fn render(
         return;
     }
     *current = Some(view);
-    commands.entity(*root).despawn_children().with_children(|root| {
-        if library.details && let Some(game) = library.selected_game() {
-            details(root, game, &library);
-            return;
-        }
-        root.spawn(Node {
-            width: percent(100),
-            height: percent(100),
-            padding: UiRect::axes(percent(5), percent(4)),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(16),
-            overflow: Overflow::clip(),
-            ..default()
-        }).with_children(|page| {
-            page.spawn(Node {
-                align_items: AlignItems::Center,
-                column_gap: px(22),
-                flex_wrap: FlexWrap::Wrap,
+    commands
+        .entity(*root)
+        .despawn_children()
+        .with_children(|root| {
+            if library.details
+                && let Some(game) = library.selected_game()
+            {
+                details(root, game, &library);
+                return;
+            }
+            root.spawn(Node {
+                width: percent(100),
+                height: percent(100),
+                padding: UiRect::axes(percent(5), percent(4)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(16),
+                overflow: Overflow::clip(),
                 ..default()
-            }).with_children(|bar| {
-                label(bar, "Frabi", 30., TEXT);
-                for (screen, name) in Screen::TABS {
-                    if library.screen == screen {
-                        pill(bar, name);
-                    } else {
-                        label(bar, name, 18., MUTED);
+            })
+            .with_children(|page| {
+                page.spawn(Node {
+                    align_items: AlignItems::Center,
+                    column_gap: px(22),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..default()
+                })
+                .with_children(|bar| {
+                    label(bar, "Frabi", 30., TEXT);
+                    for (screen, name) in Screen::TABS {
+                        if library.screen == screen {
+                            pill(bar, name);
+                        } else {
+                            label(bar, name, 18., MUTED);
+                        }
                     }
-                }
+                });
+                page.spawn((
+                    Focus::RunningStatus,
+                    Text::default(),
+                    TextFont::from_font_size(18.),
+                    TextColor(ACCENT),
+                ));
+                shelf(page, &library, &layout);
+                hints::bar(page, hints::HintKind::Grid, MUTED, 15.);
             });
-            page.spawn((Focus::RunningStatus, Text::default(), TextFont::from_font_size(18.), TextColor(ACCENT)));
-            shelf(page, &library, &layout);
-            let footer = "Arrows / D-pad  Browse     Enter / A  Details     T / X  Tools     Q / E or LB / RB  Tabs     Esc / B  Back";
-            label(page, format!("{footer}{}", if system.is_some() { "     F1 / Start  System" } else { "" }), 15., MUTED);
         });
-    });
 }
 
 fn pill(parent: &mut ChildSpawnerCommands, text: &str) {
@@ -135,7 +144,7 @@ fn shelf(parent: &mut ChildSpawnerCommands, library: &Library, layout: &Layout) 
                 } else {
                     (
                         "Your library is empty",
-                        "Open Tools with T or X to add or install a game.",
+                        "Open Tools to add or install a game.",
                     )
                 };
                 label(body, title, 34., TEXT);
@@ -352,11 +361,11 @@ fn details(parent: &mut ChildSpawnerCommands, game: &GameCard, library: &Library
                 );
             }
             if library.running == Running::Idle {
-                pill(body, "Play   Enter / A");
+                hints::play(body);
             } else {
                 label(body, library.running_label(), 20., ACCENT);
             }
-            label(body, "M / Y  Manage     Esc / B  Back", 17., TEXT);
+            hints::bar(body, hints::HintKind::Details, TEXT, 17.);
         });
 }
 

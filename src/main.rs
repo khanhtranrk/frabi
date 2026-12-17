@@ -1,6 +1,8 @@
 mod drabi;
 #[path = "ui/forms.rs"]
 mod forms;
+#[path = "ui/hints.rs"]
+mod hints;
 #[path = "ui/modal.rs"]
 mod modal;
 #[path = "ui/picker.rs"]
@@ -167,6 +169,7 @@ fn main() -> Result<()> {
         .init_resource::<modal::Modal>()
         .init_resource::<modal::Job>()
         .init_resource::<textures::Cache>()
+        .init_resource::<hints::InputMode>()
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive(Duration::from_millis(32)),
             unfocused_mode: UpdateMode::reactive_low_power(Duration::from_millis(250)),
@@ -181,7 +184,7 @@ fn main() -> Result<()> {
             close_when_requested: false,
             ..default()
         }))
-        .add_systems(Startup, setup)
+        .add_systems(Startup, (setup, hints::setup_icons))
         .add_systems(
             Update,
             (
@@ -194,6 +197,7 @@ fn main() -> Result<()> {
                 screens::update_focus
                     .run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
                 textures::update,
+                hints::update,
             )
                 .chain(),
         );
@@ -202,6 +206,7 @@ fn main() -> Result<()> {
             Update,
             system_menu::render
                 .after(navigate)
+                .before(hints::update)
                 .run_if(resource_changed::<system_menu::SystemMenu>),
         );
     }
@@ -314,9 +319,11 @@ fn start_action(
 
 #[allow(clippy::too_many_arguments)]
 fn navigate(
-    (keyboard, controllers): (Res<ButtonInput<KeyCode>>, Query<&Gamepad>),
+    keyboard: Res<ButtonInput<KeyCode>>,
+    controllers: Query<(&Gamepad, Option<&Name>)>,
     mut close: MessageReader<WindowCloseRequested>,
     mut typed: MessageReader<KeyboardInput>,
+    mut input_mode: ResMut<hints::InputMode>,
     layout: Res<Layout>,
     mut library: ResMut<Library>,
     controls: Res<Controls>,
@@ -332,7 +339,16 @@ fn navigate(
     };
     use picker::PickerOutcome;
     use system_menu::{Input, SystemMenu};
-    let pressed = |button| controllers.iter().any(|pad| pad.just_pressed(button));
+    let pressed = |button| controllers.iter().any(|(pad, _)| pad.just_pressed(button));
+    if keyboard.get_just_pressed().next().is_some() {
+        input_mode.keyboard();
+    } else if let Some(pad) = controllers.iter().find_map(|(pad, name)| {
+        pad.get_just_pressed()
+            .next()
+            .map(|_| hints::pad_family(name))
+    }) {
+        input_mode.gamepad(pad);
+    }
     if close.read().next().is_some() {
         exit.write(AppExit::Success);
         return;

@@ -1,7 +1,7 @@
 use crate::{
     drabi::{self, AddSpec, GameCard, InstallSpec},
     forms::{self, FormState},
-    label,
+    hints, label,
     picker::{self, PickerState},
 };
 use bevy::{
@@ -291,21 +291,21 @@ pub fn render(mut commands: Commands, modal: Res<Modal>, overlay: Single<Entity,
                             for (index, (name, _)) in menu.items.iter().enumerate() {
                                 row(panel, name, menu.selected == index);
                             }
-                            label(panel, "Enter / A  Select     Esc / B  Back", 16., MUTED);
+                            hints::bar(panel, hints::HintKind::Menu, MUTED, 16.);
                         }
                         Modal::Confirm(confirm) => {
                             label(panel, &confirm.title, 30., TEXT);
                             label(panel, &confirm.message, 18., MUTED);
                             row(panel, "Cancel", !confirm.confirmed);
                             row(panel, &confirm.action.label(), confirm.confirmed);
-                            label(panel, "Enter / A  Select     Esc / B  Back", 16., MUTED);
+                            hints::bar(panel, hints::HintKind::Confirm, MUTED, 16.);
                         }
                         Modal::Form(form) => forms::render(panel, form),
                         Modal::Picker { picker, .. } => picker::render(panel, picker),
                         Modal::Output(output) => {
                             label(panel, &output.title, 30., TEXT);
                             label(panel, &output.message, 18., MUTED);
-                            label(panel, "Enter / A  Close", 16., MUTED);
+                            hints::bar(panel, hints::HintKind::Output, MUTED, 16.);
                         }
                     });
             });
