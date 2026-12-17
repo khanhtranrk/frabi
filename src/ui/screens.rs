@@ -1,5 +1,5 @@
 use crate::{
-    GameCard, Layout, Library, Running, Screen, hardware_settings as hardware, label,
+    GameCard, Layout, Library, Running, Screen, label,
     system_menu::SystemMenu,
     textures::{Artwork, Kind},
 };
@@ -22,8 +22,6 @@ pub enum View {
         layout: Layout,
     },
     Details(usize, Running),
-    Applications(usize),
-    Settings,
 }
 
 #[derive(Component)]
@@ -54,15 +52,10 @@ pub fn render(
     layout: Res<Layout>,
     root: Single<Entity, With<Root>>,
     system: Option<Res<SystemMenu>>,
-    devices: Res<hardware::State>,
     mut current: Local<Option<View>>,
 ) {
     let view = if library.details {
         View::Details(library.selected, library.running.clone())
-    } else if library.screen == Screen::Settings {
-        View::Settings
-    } else if library.screen == Screen::Applications {
-        View::Applications(library.selected / APP_ROWS * APP_ROWS)
     } else {
         View::Grid {
             screen: library.screen,
@@ -71,8 +64,7 @@ pub fn render(
         }
     };
     // Keep artwork entities (and their current opacity) through focus changes.
-    // Settings still redraw when a setting changes or a different row is selected.
-    if current.as_ref() == Some(&view) && !matches!(view, View::Settings) {
+    if current.as_ref() == Some(&view) {
         return;
     }
     *current = Some(view);
@@ -105,21 +97,9 @@ pub fn render(
                     }
                 }
             });
-            match library.screen {
-                Screen::Settings => settings(page, &library, &devices),
-                Screen::Applications => applications(page, &library),
-                _ => {
-                    page.spawn((Focus::RunningStatus, Text::default(), TextFont::from_font_size(18.), TextColor(ACCENT)));
-                    shelf(page, &library, &layout);
-                }
-            }
-            let footer = if library.screen == Screen::Settings {
-                "Up / Down  Select     Left / Right  Adjust     Enter / A  Activate     Q / E or LB / RB  Tabs     Esc / B  Back"
-            } else if library.screen == Screen::Applications {
-                "Up / Down  Browse     Enter / A  Open     Q / E or LB / RB  Tabs     Esc / B  Back"
-            } else {
-                "Arrows / D-pad  Browse     Enter / A  Details     Q / E or LB / RB  Tabs     Esc / B  Back"
-            };
+            page.spawn((Focus::RunningStatus, Text::default(), TextFont::from_font_size(18.), TextColor(ACCENT)));
+            shelf(page, &library, &layout);
+            let footer = "Arrows / D-pad  Browse     Enter / A  Details     T / X  Tools     Q / E or LB / RB  Tabs     Esc / B  Back";
             label(page, format!("{footer}{}", if system.is_some() { "     F1 / Start  System" } else { "" }), 15., MUTED);
         });
     });
@@ -155,7 +135,7 @@ fn shelf(parent: &mut ChildSpawnerCommands, library: &Library, layout: &Layout) 
                 } else {
                     (
                         "Your library is empty",
-                        "Register a game with drabi game add or drabi game install.",
+                        "Open Tools with T or X to add or install a game.",
                     )
                 };
                 label(body, title, 34., TEXT);
@@ -291,12 +271,7 @@ pub fn update_focus(library: Res<Library>, mut elements: Query<FocusElements>) {
             }
             Focus::Position => {
                 if let Some(mut text) = text {
-                    let count = if library.screen == Screen::Applications {
-                        library.applications.len()
-                    } else {
-                        library.entries.len()
-                    };
-                    text.0 = format!("{} / {count}", library.selected + 1);
+                    text.0 = format!("{} / {}", library.selected + 1, library.entries.len());
                 }
             }
             Focus::RunningStatus => {
@@ -385,284 +360,6 @@ fn details(parent: &mut ChildSpawnerCommands, game: &GameCard, library: &Library
         });
 }
 
-const APP_ROWS: usize = 7;
-
-fn applications(parent: &mut ChildSpawnerCommands, library: &Library) {
-    let start = library.selected / APP_ROWS * APP_ROWS;
-    parent
-        .spawn(Node {
-            flex_grow: 1.,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(7),
-            ..default()
-        })
-        .with_children(|body| {
-            if library.applications.is_empty() {
-                label(body, "No applications available", 23., MUTED);
-                return;
-            }
-            for (index, app) in library
-                .applications
-                .iter()
-                .enumerate()
-                .skip(start)
-                .take(APP_ROWS)
-            {
-                body.spawn((
-                    Focus::Tile(index),
-                    Node {
-                        width: percent(80),
-                        padding: UiRect::axes(px(13), px(7)),
-                        border: UiRect::all(px(2)),
-                        ..default()
-                    },
-                    BorderColor::all(Color::NONE),
-                    BackgroundColor(PANEL),
-                    BorderRadius::all(px(8)),
-                ))
-                .with_children(|row| {
-                    row.spawn((
-                        Focus::Tile(index),
-                        Text::new(&app.name),
-                        TextFont::from_font_size(19.),
-                        TextColor(TEXT),
-                    ));
-                });
-            }
-            body.spawn((
-                Focus::Position,
-                Text::default(),
-                TextFont::from_font_size(16.),
-                TextColor(MUTED),
-            ));
-        });
-}
-
-fn settings(parent: &mut ChildSpawnerCommands, library: &Library, devices: &hardware::State) {
-    let sort = if library.preferences.recent_first {
-        "Recently played first"
-    } else {
-        "Name"
-    };
-    let motion = if library.preferences.motion {
-        "On"
-    } else {
-        "Off"
-    };
-    parent
-        .spawn(Node {
-            flex_grow: 1.,
-            min_height: px(0),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(12),
-            ..default()
-        })
-        .with_children(|body| {
-            label(body, "Display & Audio", 30., TEXT);
-            body.spawn(Node {
-                column_gap: px(16),
-                align_items: AlignItems::Start,
-                ..default()
-            })
-            .with_children(|columns| {
-                panel(columns, "Display", |panel| {
-                    display_settings(panel, library.selected, devices)
-                });
-                panel(columns, "Audio", |panel| {
-                    audio_settings(panel, library.selected, devices)
-                });
-            });
-            setting_row(
-                body,
-                "Refresh devices",
-                "",
-                library.selected == hardware::REFRESH,
-                None,
-            );
-            setting_row(
-                body,
-                "Library order",
-                sort,
-                library.selected == hardware::SORT,
-                None,
-            );
-            setting_row(
-                body,
-                "Artwork transitions",
-                motion,
-                library.selected == hardware::MOTION,
-                None,
-            );
-        });
-}
-
-fn display_settings(parent: &mut ChildSpawnerCommands, selected: usize, devices: &hardware::State) {
-    let display = devices.display();
-    let name = match (display, &devices.displays) {
-        (Some(display), Some(all)) => {
-            let position = format!("{}  ({}/{})", display.name, devices.selected + 1, all.len());
-            if all.len() > 1 {
-                format!("< {position} >")
-            } else {
-                position
-            }
-        }
-        (_, Some(_)) => "No backlight device".into(),
-        _ => "Checking devices…".into(),
-    };
-    setting_row(parent, "Device", &name, selected == hardware::DEVICE, None);
-    let level = display
-        .and_then(|display| display.level.as_ref().ok())
-        .map(|level| level.percent);
-    slider(
-        parent,
-        "Brightness",
-        level,
-        selected == hardware::BRIGHTNESS,
-    );
-    if let Some(display) = display {
-        let error = devices
-            .display_error
-            .as_ref()
-            .filter(|(id, _)| *id == display.id)
-            .map(|(_, error)| error)
-            .or_else(|| display.level.as_ref().err());
-        if let Some(error) = error {
-            diagnostic(parent, error);
-        }
-    }
-}
-
-fn audio_settings(parent: &mut ChildSpawnerCommands, selected: usize, devices: &hardware::State) {
-    let audio = devices.audio.as_ref().and_then(|state| state.as_ref().ok());
-    let name = audio.map(|audio| audio.name.as_str()).unwrap_or_else(|| {
-        if devices.audio.is_some() {
-            "Output unavailable"
-        } else {
-            "Checking output…"
-        }
-    });
-    setting_row(parent, "Output", name, false, None);
-    slider(
-        parent,
-        "Volume",
-        audio.map(|audio| audio.volume),
-        selected == hardware::VOLUME,
-    );
-    let mute = audio
-        .map(|audio| if audio.muted { "On" } else { "Off" })
-        .unwrap_or("—");
-    setting_row(parent, "Mute", mute, selected == hardware::MUTE, None);
-    if let Some(error) = devices
-        .audio_error
-        .as_ref()
-        .or_else(|| devices.audio.as_ref()?.as_ref().err())
-    {
-        diagnostic(parent, error);
-    }
-}
-
-fn panel(
-    parent: &mut ChildSpawnerCommands,
-    title: &str,
-    build: impl FnOnce(&mut ChildSpawnerCommands),
-) {
-    parent
-        .spawn((
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0),
-                min_width: px(0),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(px(12)),
-                row_gap: px(6),
-                ..default()
-            },
-            BackgroundColor(PANEL),
-            BorderRadius::all(px(10)),
-        ))
-        .with_children(|column| {
-            label(column, title, 23., TEXT);
-            build(column);
-        });
-}
-
-fn slider(parent: &mut ChildSpawnerCommands, title: &str, value: Option<u16>, selected: bool) {
-    let text = value
-        .map(|value| format!("{value}%"))
-        .unwrap_or_else(|| "—".into());
-    setting_row(parent, title, &text, selected, value);
-}
-
-fn setting_row(
-    parent: &mut ChildSpawnerCommands,
-    title: &str,
-    value: &str,
-    selected: bool,
-    slider: Option<u16>,
-) {
-    parent
-        .spawn((
-            Node {
-                width: percent(100),
-                padding: UiRect::axes(px(12), px(6)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5),
-                ..default()
-            },
-            BackgroundColor(if selected { ACCENT } else { PANEL }),
-            BorderRadius::all(px(6)),
-        ))
-        .with_children(|row| {
-            let color = if selected { INK } else { TEXT };
-            row.spawn(Node {
-                width: percent(100),
-                justify_content: JustifyContent::SpaceBetween,
-                column_gap: px(12),
-                ..default()
-            })
-            .with_children(|caption| {
-                label(caption, title, 17., color);
-                label(caption, value, 17., color);
-            });
-            if let Some(value) = slider {
-                row.spawn((
-                    Node {
-                        width: percent(100),
-                        height: px(7),
-                        ..default()
-                    },
-                    BackgroundColor(if selected {
-                        Color::srgb(0.40, 0.71, 0.62)
-                    } else {
-                        INK
-                    }),
-                    BorderRadius::all(px(4)),
-                ))
-                .with_children(|track| {
-                    track.spawn((
-                        Node {
-                            width: percent(value.min(100)),
-                            height: percent(100),
-                            ..default()
-                        },
-                        BackgroundColor(if selected { INK } else { ACCENT }),
-                        BorderRadius::all(px(4)),
-                    ));
-                });
-            }
-        });
-}
-
-fn diagnostic(parent: &mut ChildSpawnerCommands, text: &str) {
-    let line = text.lines().next().unwrap_or_default();
-    let mut message: String = line.chars().take(140).collect();
-    if line.chars().count() > 140 {
-        message.push('…');
-    }
-    label(parent, message, 15., MUTED);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,18 +374,14 @@ mod tests {
         let mut app = App::new();
         let mut library = Library {
             games,
-            applications: Vec::new(),
             running: Running::Idle,
             entries: Vec::new(),
             selected: 0,
             screen: Screen::Library,
             details: false,
-            preferences: Default::default(),
-            preferences_path: None,
         };
         library.browse();
         app.insert_resource(library)
-            .init_resource::<hardware::State>()
             .insert_resource(Layout {
                 columns: 2,
                 rows: 1,

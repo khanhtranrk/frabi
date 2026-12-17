@@ -1,9 +1,4 @@
-mod applications;
 mod drabi;
-#[path = "ui/hardware.rs"]
-mod hardware;
-#[path = "ui/hardware_settings.rs"]
-mod hardware_settings;
 #[path = "ui/screens.rs"]
 mod screens;
 mod system;
@@ -12,8 +7,7 @@ mod system_menu;
 #[path = "ui/textures.rs"]
 mod textures;
 
-use anyhow::{Context, Result};
-use applications::Application;
+use anyhow::Result;
 use bevy::{
     prelude::*,
     tasks::{IoTaskPool, Task, block_on, poll_once},
@@ -23,7 +17,6 @@ use bevy::{
 use clap::Parser;
 use drabi::{GameCard, Running};
 use std::{
-    fs::File,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
@@ -34,46 +27,23 @@ use system::SystemAction;
 enum Screen {
     Library,
     Recent,
-    Applications,
-    Settings,
 }
 
 impl Screen {
-    const TABS: [(Self, &'static str); 4] = [
+    const TABS: [(Self, &'static str); 2] = [
         (Self::Library, "Library"),
         (Self::Recent, "Recently played"),
-        (Self::Applications, "Applications"),
-        (Self::Settings, "Settings"),
     ];
 }
 
 #[derive(Resource)]
 struct Library {
     games: Vec<GameCard>,
-    applications: Vec<Application>,
     running: Running,
     entries: Vec<usize>,
     selected: usize,
     screen: Screen,
     details: bool,
-    preferences: Preferences,
-    preferences_path: Option<PathBuf>,
-}
-
-#[derive(serde::Deserialize, serde::Serialize)]
-#[serde(default)]
-struct Preferences {
-    recent_first: bool,
-    motion: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            recent_first: false,
-            motion: true,
-        }
-    }
 }
 
 impl Library {
@@ -83,7 +53,7 @@ impl Library {
                 self.screen != Screen::Recent || self.games[index].last_played.is_some()
             })
             .collect();
-        if self.screen == Screen::Recent || self.preferences.recent_first {
+        if self.screen == Screen::Recent {
             self.entries
                 .sort_by_key(|&index| std::cmp::Reverse(self.games[index].last_played));
         }
@@ -109,19 +79,6 @@ impl Library {
             }
             Running::Busy => "Game session busy".into(),
         }
-    }
-
-    fn save_preferences(&self) -> Result<()> {
-        if let Some(path) = &self.preferences_path {
-            let parent = path
-                .parent()
-                .context("Missing Station settings directory")?;
-            std::fs::create_dir_all(parent)?;
-            let mut file = tempfile::NamedTempFile::new_in(parent)?;
-            serde_json::to_writer(file.as_file_mut(), &self.preferences)?;
-            file.persist(path)?;
-        }
-        Ok(())
     }
 }
 
@@ -165,26 +122,15 @@ fn main() -> Result<()> {
     if options.system {
         system::require_unprivileged()?;
     }
-    let paths = directories::BaseDirs::new().context("Cannot determine XDG directories")?;
     let games = drabi::library(&options.drabi)?;
-    let applications = applications::discover(paths.home_dir());
     let running = drabi::running(&options.drabi)?;
-    let preferences_path = paths.config_dir().join("frabi/preferences.json");
-    let preferences = File::open(&preferences_path)
-        .or_else(|_| File::open(paths.config_dir().join("drabi/station.json")))
-        .ok()
-        .and_then(|file| serde_json::from_reader(file).ok())
-        .unwrap_or_default();
     let mut library = Library {
         games,
-        applications,
         running,
         entries: Vec::new(),
         selected: 0,
         screen: Screen::Library,
         details: false,
-        preferences,
-        preferences_path: Some(preferences_path),
     };
     library.browse();
 
@@ -197,8 +143,6 @@ fn main() -> Result<()> {
     app.insert_resource(library)
         .insert_resource(controls)
         .init_resource::<Layout>()
-        .init_resource::<hardware_settings::State>()
-        .init_resource::<hardware_settings::Jobs>()
         .init_resource::<textures::Cache>()
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive(Duration::from_millis(32)),
@@ -221,12 +165,7 @@ fn main() -> Result<()> {
                 measure,
                 refresh_running,
                 navigate,
-                hardware_settings::tick,
-                screens::render.run_if(
-                    resource_changed::<Library>
-                        .or(resource_changed::<Layout>)
-                        .or(resource_changed::<hardware_settings::State>),
-                ),
+                screens::render.run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
                 screens::update_focus
                     .run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
                 textures::update,
@@ -315,11 +254,7 @@ fn label(parent: &mut ChildSpawnerCommands, text: impl Into<String>, size: f32, 
 fn navigate(
     (keyboard, controllers): (Res<ButtonInput<KeyCode>>, Query<&Gamepad>),
     mut close: MessageReader<WindowCloseRequested>,
-    (layout, mut hardware, mut jobs): (
-        Res<Layout>,
-        ResMut<hardware_settings::State>,
-        ResMut<hardware_settings::Jobs>,
-    ),
+    layout: Res<Layout>,
     mut library: ResMut<Library>,
     controls: Res<Controls>,
     menu: Option<ResMut<system_menu::SystemMenu>>,
@@ -399,61 +334,6 @@ fn navigate(
     }
     let left = keyboard.just_pressed(KeyCode::ArrowLeft) || pressed(GamepadButton::DPadLeft);
     let right = keyboard.just_pressed(KeyCode::ArrowRight) || pressed(GamepadButton::DPadRight);
-    if library.screen == Screen::Settings {
-        use hardware_settings::*;
-        let direction = i16::from(right) - i16::from(left);
-        match input {
-            Some(Input::Up) => library.selected = (library.selected + MOTION) % (MOTION + 1),
-            Some(Input::Down) => library.selected = (library.selected + 1) % (MOTION + 1),
-            Some(Input::Accept) if library.selected == REFRESH => jobs.refresh(),
-            Some(Input::Accept) if library.selected == SORT || library.selected == MOTION => {
-                if library.selected == SORT {
-                    library.preferences.recent_first = !library.preferences.recent_first;
-                } else {
-                    library.preferences.motion = !library.preferences.motion;
-                }
-                if let Err(error) = library.save_preferences() {
-                    eprintln!("warning: saving Station settings: {error:#}");
-                }
-            }
-            _ => match library.selected {
-                DEVICE if direction != 0 => hardware.cycle(direction),
-                BRIGHTNESS if direction != 0 => {
-                    if let Some(display) = hardware.display() {
-                        jobs.adjust_brightness(display, direction);
-                    }
-                }
-                VOLUME if direction != 0 => {
-                    if let Some(Ok(audio)) = hardware.audio.as_ref() {
-                        jobs.adjust_volume(audio, direction);
-                    }
-                }
-                MUTE if matches!(input, Some(Input::Accept)) => {
-                    if let Some(Ok(audio)) = hardware.audio.as_ref() {
-                        jobs.toggle_mute(audio);
-                    }
-                }
-                _ => {}
-            },
-        }
-        return;
-    }
-    if library.screen == Screen::Applications {
-        let count = library.applications.len();
-        if count > 0 {
-            match input {
-                Some(Input::Up) => library.selected = (library.selected + count - 1) % count,
-                Some(Input::Down) => library.selected = (library.selected + 1) % count,
-                Some(Input::Accept) => {
-                    let app = &library.applications[library.selected];
-                    let file = app.file.clone();
-                    launch(move || applications::open(&file));
-                }
-                _ => {}
-            }
-        }
-        return;
-    }
     let count = library.entries.len();
     if count == 0 {
         return;
