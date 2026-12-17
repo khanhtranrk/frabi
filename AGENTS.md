@@ -1,5 +1,10 @@
 # Working on Frabi
 
+## Mandatory contribution workflow
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md) before making changes. Reuse or create an issue, work on a dedicated branch, validate changes, and open or update a linked PR targeting the default branch. Never commit or push directly to the default branch, merge a PR, or bypass the workflow. Use English for repository-facing contributions. Report blockers and actual validation results. Leave merging to the maintainer.
+
+
 Read [README.md](README.md), the [user guide](docs/user-guide.md), and the
 [architecture guide](docs/architecture.md) before changing launch, session,
 or navigation behavior.
