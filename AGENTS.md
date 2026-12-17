@@ -8,28 +8,28 @@ or navigation behavior.
 
 | Path | Responsibility |
 | --- | --- |
-| `src/main.rs` | CLI arguments, Bevy setup, input, library state, preferences and session refresh |
+| `src/main.rs` | CLI arguments, Bevy setup, input, library state, jobs and session refresh |
 | `src/drabi.rs` | Drabi CLI commands and JSON response types |
-| `src/applications.rs` | XDG desktop entry discovery and GIO launch |
 | `src/system.rs` | Optional system actions through logind |
-| `src/ui/screens.rs` | Library, game details, applications and settings views |
+| `src/ui/screens.rs` | Library, recently played and game details views |
+| `src/ui/modal.rs` | Modal state, menus, confirmations, background jobs and result output |
+| `src/ui/forms.rs` | Add game and install game forms and validation |
+| `src/ui/picker.rs` | In-app file and directory picker |
 | `src/ui/textures.rs` | Local image decoding, texture lifetime and artwork transitions |
-| `src/ui/hardware.rs` | Display and audio commands and parsers |
-| `src/ui/hardware_settings.rs` | Asynchronous hardware work and slider request coalescing |
 | `src/ui/system_menu.rs` | Power menu and confirmation flow |
 
 ## Invariants
 
 - Read the game catalog and session status through Drabi's CLI. Drabi owns
   game registration, artwork management, Proton, UMU and playtime.
-- Frabi stays open while starting an app or game. Urabi owns focus and
+- Frabi stays open while starting a game. Urabi owns focus and
   applies its Station window policy.
 - Keep subprocess waits and image decoding off Bevy's update thread.
 - Preserve cover entities when keyboard or controller focus changes within
-  a library page.
-- Use GIO to launch desktop files. Keep hardware controls usable independently
-  and run them with the current user's permissions.
-- Confirm restart and shutdown before requesting them through logind.
+  a library page, and the selected game ID when reloading the library.
+- Confirm destructive game actions and restart or shutdown. File pickers stay
+  in-app and text fields need a keyboard; controller navigation covers every
+  action.
 
 ## Verification
 
