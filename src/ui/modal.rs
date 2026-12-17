@@ -2,6 +2,7 @@ use crate::{
     drabi::{AddSpec, InstallSpec},
     forms::{self, FormState},
     label,
+    picker::{self, PickerState},
 };
 use bevy::prelude::*;
 
@@ -178,6 +179,10 @@ pub enum Modal {
     Menu(MenuState),
     Confirm(ConfirmState),
     Form(FormState),
+    Picker {
+        form: FormState,
+        picker: PickerState,
+    },
     Output(OutputState),
 }
 
@@ -244,6 +249,7 @@ pub fn render(mut commands: Commands, modal: Res<Modal>, overlay: Single<Entity,
                             label(panel, "Enter / A  Select     Esc / B  Back", 16., MUTED);
                         }
                         Modal::Form(form) => forms::render(panel, form),
+                        Modal::Picker { picker, .. } => picker::render(panel, picker),
                         Modal::Output(output) => {
                             label(panel, &output.title, 30., TEXT);
                             label(panel, &output.message, 18., MUTED);
