@@ -1,10 +1,14 @@
 use crate::{
-    drabi::{AddSpec, InstallSpec},
+    drabi::{self, AddSpec, GameCard, InstallSpec},
     forms::{self, FormState},
     label,
     picker::{self, PickerState},
 };
-use bevy::prelude::*;
+use bevy::{
+    prelude::*,
+    tasks::{IoTaskPool, Task, block_on, poll_once},
+};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Nav {
@@ -67,6 +71,55 @@ impl PendingAction {
                 | Self::Uninstall { .. }
                 | Self::Remove(_)
         )
+    }
+
+    pub fn run(&self, program: &Path) -> anyhow::Result<JobResult> {
+        let message = match self {
+            Self::Artwork(id) => drabi::artwork(program, id)?,
+            Self::CreateShortcut(id) => drabi::create_shortcut(program, id)?,
+            Self::RemoveShortcut(id) => drabi::remove_shortcut(program, id)?,
+            Self::Uninstall { id, purge } => drabi::uninstall(program, id, *purge)?,
+            Self::Remove(id) => drabi::remove(program, id)?,
+            Self::Add(spec) => drabi::add(program, spec)?,
+            Self::Install(spec) => drabi::install(program, spec)?,
+            Self::Doctor => drabi::doctor(program)?,
+            Self::Update => drabi::update(program)?,
+        };
+        let games = if self.refresh_library() {
+            Some(drabi::library(program)?)
+        } else {
+            None
+        };
+        Ok(JobResult { message, games })
+    }
+}
+
+pub struct JobResult {
+    pub message: String,
+    pub games: Option<Vec<GameCard>>,
+}
+
+#[derive(Resource, Default)]
+pub struct Job {
+    pub label: Option<String>,
+    active: Option<Task<anyhow::Result<JobResult>>>,
+}
+
+impl Job {
+    pub fn start(&mut self, action: PendingAction, program: PathBuf) {
+        self.label = Some(action.label());
+        self.active = Some(IoTaskPool::get().spawn(async move { action.run(&program) }));
+    }
+
+    pub fn poll(&mut self) -> Option<(String, anyhow::Result<JobResult>)> {
+        let task = self.active.as_mut()?;
+        let result = block_on(poll_once(task))?;
+        self.active = None;
+        Some((self.label.take().unwrap_or_default(), result))
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active.is_some()
     }
 }
 

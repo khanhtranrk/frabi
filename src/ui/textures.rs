@@ -31,6 +31,12 @@ enum Texture {
 #[derive(Resource, Default)]
 pub struct Cache(HashMap<Artwork, Texture>);
 
+impl Cache {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 pub fn update(
     mut images: ResMut<Assets<Image>>,
     mut cache: ResMut<Cache>,

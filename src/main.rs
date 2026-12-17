@@ -72,6 +72,20 @@ impl Library {
             .map(|&index| &self.games[index])
     }
 
+    fn replace_games(&mut self, games: Vec<GameCard>) {
+        let selected_id = self.selected_game().map(|game| game.id.clone());
+        self.games = games;
+        self.browse();
+        if let Some(id) = selected_id
+            && let Some(index) = self
+                .entries
+                .iter()
+                .position(|&index| self.games[index].id == id)
+        {
+            self.selected = index;
+        }
+    }
+
     fn running_label(&self) -> String {
         match &self.running {
             Running::Idle => String::new(),
@@ -149,6 +163,8 @@ fn main() -> Result<()> {
     app.insert_resource(library)
         .insert_resource(controls)
         .init_resource::<Layout>()
+        .init_resource::<modal::Modal>()
+        .init_resource::<modal::Job>()
         .init_resource::<textures::Cache>()
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive(Duration::from_millis(32)),
@@ -171,6 +187,7 @@ fn main() -> Result<()> {
                 measure,
                 refresh_running,
                 navigate,
+                poll_job,
                 screens::render.run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
                 screens::update_focus
                     .run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
@@ -202,6 +219,27 @@ fn setup(mut commands: Commands, system: Option<Res<system_menu::SystemMenu>>) {
     commands.spawn((screens::Root, screens::fullscreen()));
     if system.is_some() {
         commands.spawn((system_menu::Overlay, screens::fullscreen()));
+    }
+}
+
+fn poll_job(
+    mut job: ResMut<modal::Job>,
+    mut modal: ResMut<modal::Modal>,
+    mut library: ResMut<Library>,
+    mut textures: ResMut<textures::Cache>,
+) {
+    if let Some((title, result)) = job.poll() {
+        let message = match result {
+            Ok(result) => {
+                if let Some(games) = result.games {
+                    library.replace_games(games);
+                    textures.clear();
+                }
+                result.message
+            }
+            Err(error) => format!("{error:#}"),
+        };
+        *modal = modal::Modal::Output(modal::OutputState { title, message });
     }
 }
 
@@ -356,5 +394,55 @@ fn navigate(
             Some(Input::Accept) => library.details = true,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reload_keeps_the_selected_game_id() {
+        let games: Vec<GameCard> = serde_json::from_value(serde_json::json!([
+            {"id": "a", "name": "A"},
+            {"id": "b", "name": "B"}
+        ]))
+        .unwrap();
+        let mut library = Library {
+            games,
+            running: Running::Idle,
+            entries: Vec::new(),
+            selected: 0,
+            screen: Screen::Library,
+            details: false,
+        };
+        library.browse();
+        library.selected = 1;
+        library.replace_games(
+            serde_json::from_value(serde_json::json!([
+                {"id": "b", "name": "B"},
+                {"id": "c", "name": "C"}
+            ]))
+            .unwrap(),
+        );
+        assert_eq!(library.selected_game().unwrap().id, "b");
+    }
+
+    #[test]
+    fn reload_to_an_empty_library_does_not_panic() {
+        let games: Vec<GameCard> =
+            serde_json::from_value(serde_json::json!([{"id": "a", "name": "A"}])).unwrap();
+        let mut library = Library {
+            games,
+            running: Running::Idle,
+            entries: Vec::new(),
+            selected: 0,
+            screen: Screen::Library,
+            details: false,
+        };
+        library.browse();
+        library.replace_games(Vec::new());
+        assert!(library.selected_game().is_none());
+        assert_eq!(library.selected, 0);
     }
 }
