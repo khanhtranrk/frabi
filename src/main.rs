@@ -7,6 +7,8 @@ mod hints;
 mod modal;
 #[path = "ui/picker.rs"]
 mod picker;
+#[path = "ui/pointer.rs"]
+mod pointer;
 #[path = "ui/screens.rs"]
 mod screens;
 mod system;
@@ -32,7 +34,7 @@ use std::{
 };
 use system::SystemAction;
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Screen {
     Library,
     Recent,
@@ -170,6 +172,7 @@ fn main() -> Result<()> {
         .init_resource::<modal::Job>()
         .init_resource::<textures::Cache>()
         .init_resource::<hints::InputMode>()
+        .init_resource::<pointer::Click>()
         .insert_resource(WinitSettings {
             focused_mode: UpdateMode::reactive(Duration::from_millis(32)),
             unfocused_mode: UpdateMode::reactive_low_power(Duration::from_millis(250)),
@@ -190,6 +193,7 @@ fn main() -> Result<()> {
             (
                 measure,
                 refresh_running,
+                pointer::update,
                 navigate,
                 poll_job,
                 screens::render.run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
@@ -327,12 +331,13 @@ fn navigate(
     layout: Res<Layout>,
     mut library: ResMut<Library>,
     controls: Res<Controls>,
-    menu: Option<ResMut<system_menu::SystemMenu>>,
+    mut menu: Option<ResMut<system_menu::SystemMenu>>,
     mut modal: ResMut<modal::Modal>,
     mut job: ResMut<modal::Job>,
+    mut click: ResMut<pointer::Click>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    use forms::{FormOutcome, FormState};
+    use forms::{FieldKind, FormOutcome, FormState};
     use modal::{
         ConfirmOutcome, ConfirmState, MenuAction, MenuOutcome, MenuState, Modal, OutputState,
         PendingAction,
@@ -358,7 +363,7 @@ fn navigate(
         .filter(|event| event.state == ButtonState::Pressed)
         .filter_map(|event| event.text.as_ref().map(|text| text.to_string()))
         .collect();
-    let input = if keyboard.just_pressed(KeyCode::Escape) || pressed(GamepadButton::East) {
+    let mut input = if keyboard.just_pressed(KeyCode::Escape) || pressed(GamepadButton::East) {
         Some(Input::Back)
     } else if menu.is_some()
         && (keyboard.just_pressed(KeyCode::F1) || pressed(GamepadButton::Start))
@@ -381,6 +386,77 @@ fn navigate(
     } else {
         None
     };
+    if let Some(target) = click.0.take() {
+        match target {
+            pointer::Target::Hint(action) => input = Some(action),
+            pointer::Target::Tile(index) => {
+                if matches!(*modal, Modal::Closed)
+                    && !library.details
+                    && !job.is_active()
+                    && index < library.entries.len()
+                {
+                    library.selected = index;
+                    input = Some(Input::Accept);
+                }
+            }
+            pointer::Target::Tab(screen) => {
+                if matches!(*modal, Modal::Closed)
+                    && !library.details
+                    && !job.is_active()
+                    && library.screen != screen
+                {
+                    library.screen = screen;
+                    library.browse();
+                }
+            }
+            pointer::Target::MenuRow(index) => {
+                if let Modal::Menu(state) = &mut *modal
+                    && index < state.items.len()
+                {
+                    state.selected = index;
+                    input = Some(Input::Accept);
+                }
+            }
+            pointer::Target::ConfirmRow(confirmed) => {
+                if let Modal::Confirm(state) = &mut *modal {
+                    state.confirmed = confirmed;
+                    input = Some(Input::Accept);
+                }
+            }
+            pointer::Target::FormRow(index) => {
+                if let Modal::Form(form) = &mut *modal
+                    && index < form.fields.len()
+                {
+                    form.selected = index;
+                    match form.fields[index].kind {
+                        FieldKind::Text => {}
+                        FieldKind::Path(_) | FieldKind::Action => input = Some(Input::Accept),
+                        FieldKind::Toggle(_) => input = Some(Input::Right),
+                    }
+                }
+            }
+            pointer::Target::PickerRow(index) => {
+                if let Modal::Picker { picker, .. } = &mut *modal
+                    && index < picker.rows.len()
+                {
+                    picker.selected = index;
+                    input = Some(Input::Accept);
+                }
+            }
+            pointer::Target::SystemRow(index) => {
+                if let Some(menu) = menu.as_deref_mut() {
+                    menu.select(index);
+                    input = Some(Input::Accept);
+                }
+            }
+            pointer::Target::SystemConfirmRow(confirmed) => {
+                if let Some(menu) = menu.as_deref_mut() {
+                    menu.set_confirmed(confirmed);
+                    input = Some(Input::Accept);
+                }
+            }
+        }
+    }
     if let Some(mut menu) = menu
         && (*menu != SystemMenu::Closed || matches!(input, Some(Input::Open)))
     {

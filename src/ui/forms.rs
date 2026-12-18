@@ -2,8 +2,9 @@ use crate::{
     drabi::{AddSpec, InstallSpec, Runtime},
     hints, label,
     modal::{Nav, PendingAction},
+    pointer,
 };
-use bevy::prelude::*;
+use bevy::{prelude::*, ui::FocusPolicy};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,9 +165,17 @@ impl FormState {
     }
 
     pub fn text(&mut self, text: &str) {
+        // On Linux, winit reports keys such as Backspace, Enter and Escape as control characters in text.
+        let text: String = text
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
+        if text.is_empty() {
+            return;
+        }
         let field = &mut self.fields[self.selected];
         if matches!(field.kind, FieldKind::Text | FieldKind::Path(_)) {
-            field.value.push_str(text);
+            field.value.push_str(&text);
             self.error = None;
         }
     }
@@ -293,6 +302,9 @@ pub fn render(parent: &mut ChildSpawnerCommands, form: &FormState) {
                 },
                 BackgroundColor(background),
                 BorderRadius::all(px(6)),
+                Interaction::default(),
+                FocusPolicy::Block,
+                pointer::Target::FormRow(index),
             ))
             .with_children(|row| {
                 if field.kind == FieldKind::Action {
@@ -312,6 +324,21 @@ pub fn render(parent: &mut ChildSpawnerCommands, form: &FormState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_characters_are_not_typed_and_backspace_removes_the_last_character() {
+        let mut form = FormState::add();
+        form.text("ab");
+        form.text("\u{8}");
+        form.backspace();
+        assert_eq!(form.fields[0].value, "a");
+
+        form.text("b");
+        form.text("\r");
+        form.text("\t");
+        form.text("\u{1b}");
+        assert_eq!(form.fields[0].value, "ab");
+    }
 
     #[test]
     fn add_form_rejects_whitespace_in_the_id() {

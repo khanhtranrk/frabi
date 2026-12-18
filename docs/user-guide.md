@@ -16,6 +16,12 @@ On-screen hints follow the last device you used: keyboard keycaps for keyboard
 input, or Xbox/PlayStation button glyphs for a controller. Hints change in place
 as soon as input switches devices.
 
+With a mouse or pointer, hover tiles, menu rows, confirm choices, form fields
+and picker rows to focus them, and click to activate them. The Library tabs and
+hint actions such as Tools, System, Details, Manage, Back, Play, Select, Close,
+Activate, Toggle, Cancel and Open or select are clickable. The backdrop of a
+modal or the system menu blocks clicks to the screen underneath.
+
 ## Use Frabi in Urabi
 
 Set Urabi's Station command in its configuration

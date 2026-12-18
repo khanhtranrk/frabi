@@ -1,8 +1,12 @@
-use crate::{label, system_menu::SystemMenu};
+use crate::{
+    label, pointer,
+    system_menu::{Input, SystemMenu},
+};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    ui::FocusPolicy,
     ui::widget::NodeImageMode,
 };
 
@@ -386,28 +390,56 @@ fn fill(
     }
     let on_accent = kind == HintKind::Play;
     for (buttons, text) in items {
-        parent
-            .spawn(Node {
+        let mut item = parent.spawn((
+            Node {
                 align_items: AlignItems::Center,
                 column_gap: px(6),
                 ..default()
+            },
+            Interaction::default(),
+            FocusPolicy::Block,
+        ));
+        if let Some(action) = hint_action(kind, text) {
+            item.insert(pointer::Target::Hint(action));
+        }
+        item.with_children(|item| {
+            item.spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: px(4),
+                ..default()
             })
-            .with_children(|item| {
-                item.spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(4),
-                    ..default()
-                })
-                .with_children(|keys| {
-                    for button in buttons {
-                        spawn_button(keys, button, mode, icons, on_accent);
-                    }
-                });
-                label(item, text, size, color);
+            .with_children(|keys| {
+                for button in buttons {
+                    spawn_button(keys, button, mode, icons, on_accent);
+                }
             });
+            label(item, text, size, color);
+        });
     }
     if kind == HintKind::Form && mode.device == Device::Gamepad {
         label(parent, "Typing needs a keyboard", size - 1., color);
+    }
+}
+
+fn hint_action(kind: HintKind, text: &str) -> Option<Input> {
+    use HintKind::*;
+    match (kind, text) {
+        (Grid, "Details") => Some(Input::Accept),
+        (Grid, "Tools") => Some(Input::Tools),
+        (Grid, "Back") => Some(Input::Back),
+        (Grid, "System") => Some(Input::Open),
+        (Details, "Manage") => Some(Input::Manage),
+        (Details, "Back") => Some(Input::Back),
+        (Play, "Play") => Some(Input::Accept),
+        (Menu | Confirm | System | SystemConfirm, "Select") => Some(Input::Accept),
+        (Menu | Confirm | System | SystemConfirm, "Back") => Some(Input::Back),
+        (Output, "Close") => Some(Input::Accept),
+        (Form, "Activate") => Some(Input::Accept),
+        (Form, "Toggle") => Some(Input::Right),
+        (Form, "Cancel") => Some(Input::Back),
+        (Picker, "Open or select") => Some(Input::Accept),
+        (Picker, "Back") => Some(Input::Back),
+        _ => None,
     }
 }
 
