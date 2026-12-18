@@ -87,7 +87,10 @@ installed. To install Frabi for the current user, run
 
 On-screen hints follow the last input device used. Controller hints show
 Xbox glyphs by default and PlayStation face glyphs when a DualShock or
-DualSense controller is detected.
+DualSense controller is detected. With a mouse or pointer, hover tiles, rows,
+form fields and picker entries to focus them and click to activate them.
+Library tabs and hint actions such as Tools, Manage, Back and Play are
+clickable; modal backdrops block clicks to the screen underneath.
 
 The **Library** and **Recently played** tabs show Drabi games. On the game
 details screen, **Manage** offers artwork refresh, shortcut creation and

@@ -3,10 +3,12 @@ use crate::{
     forms::{self, FormState},
     hints, label,
     picker::{self, PickerState},
+    pointer,
 };
 use bevy::{
     prelude::*,
     tasks::{IoTaskPool, Task, block_on, poll_once},
+    ui::FocusPolicy,
 };
 use std::path::{Path, PathBuf};
 
@@ -267,6 +269,8 @@ pub fn render(mut commands: Commands, modal: Res<Modal>, overlay: Single<Entity,
                 },
                 GlobalZIndex(2),
                 BackgroundColor(Color::srgba(0., 0., 0., 0.75)),
+                Interaction::default(),
+                FocusPolicy::Block,
             ))
             .with_children(|backdrop| {
                 backdrop
@@ -289,15 +293,30 @@ pub fn render(mut commands: Commands, modal: Res<Modal>, overlay: Single<Entity,
                         Modal::Menu(menu) => {
                             label(panel, &menu.title, 30., TEXT);
                             for (index, (name, _)) in menu.items.iter().enumerate() {
-                                row(panel, name, menu.selected == index);
+                                row(
+                                    panel,
+                                    name,
+                                    menu.selected == index,
+                                    pointer::Target::MenuRow(index),
+                                );
                             }
                             hints::bar(panel, hints::HintKind::Menu, MUTED, 16.);
                         }
                         Modal::Confirm(confirm) => {
                             label(panel, &confirm.title, 30., TEXT);
                             label(panel, &confirm.message, 18., MUTED);
-                            row(panel, "Cancel", !confirm.confirmed);
-                            row(panel, &confirm.action.label(), confirm.confirmed);
+                            row(
+                                panel,
+                                "Cancel",
+                                !confirm.confirmed,
+                                pointer::Target::ConfirmRow(false),
+                            );
+                            row(
+                                panel,
+                                &confirm.action.label(),
+                                confirm.confirmed,
+                                pointer::Target::ConfirmRow(true),
+                            );
                             hints::bar(panel, hints::HintKind::Confirm, MUTED, 16.);
                         }
                         Modal::Form(form) => forms::render(panel, form),
@@ -312,7 +331,7 @@ pub fn render(mut commands: Commands, modal: Res<Modal>, overlay: Single<Entity,
         });
 }
 
-fn row(parent: &mut ChildSpawnerCommands, name: &str, selected: bool) {
+fn row(parent: &mut ChildSpawnerCommands, name: &str, selected: bool, target: pointer::Target) {
     let (background, foreground) = if selected { (ACCENT, INK) } else { (ROW, TEXT) };
     parent
         .spawn((
@@ -323,6 +342,9 @@ fn row(parent: &mut ChildSpawnerCommands, name: &str, selected: bool) {
             },
             BackgroundColor(background),
             BorderRadius::all(px(8)),
+            Interaction::default(),
+            FocusPolicy::Block,
+            target,
         ))
         .with_children(|row| label(row, name, 21., foreground));
 }

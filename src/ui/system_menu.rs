@@ -1,5 +1,5 @@
-use crate::{hints, label, system::SystemAction};
-use bevy::prelude::*;
+use crate::{hints, label, pointer, system::SystemAction};
+use bevy::{prelude::*, ui::FocusPolicy};
 
 const ACTIONS: [(SystemAction, &str); 3] = [
     (SystemAction::Logout, "Logout"),
@@ -18,7 +18,7 @@ pub enum SystemMenu {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
     Open,
     Back,
@@ -32,6 +32,20 @@ pub enum Input {
 }
 
 impl SystemMenu {
+    pub fn select(&mut self, row: usize) {
+        if let SystemMenu::Actions(index) = self
+            && row < ACTIONS.len()
+        {
+            *index = row;
+        }
+    }
+
+    pub fn set_confirmed(&mut self, value: bool) {
+        if let SystemMenu::Confirm { confirmed, .. } = self {
+            *confirmed = value;
+        }
+    }
+
     pub fn handle(&mut self, input: Input) -> Option<SystemAction> {
         use Input::*;
         use SystemMenu::*;
@@ -99,6 +113,8 @@ pub fn render(
                 },
                 GlobalZIndex(1),
                 BackgroundColor(Color::srgba(0., 0., 0., 0.75)),
+                Interaction::default(),
+                FocusPolicy::Block,
             ))
             .with_children(|backdrop| {
                 backdrop
@@ -120,14 +136,29 @@ pub fn render(
                             SystemMenu::Actions(selected) => {
                                 label(panel, "System", 30., Color::WHITE);
                                 for (index, (_, name)) in ACTIONS.iter().enumerate() {
-                                    row(panel, name, selected == index);
+                                    row(
+                                        panel,
+                                        name,
+                                        selected == index,
+                                        pointer::Target::SystemRow(index),
+                                    );
                                 }
                             }
                             SystemMenu::Confirm { action, confirmed } => {
                                 let name = ACTIONS[action].1;
                                 label(panel, format!("{name} this system?"), 30., Color::WHITE);
-                                row(panel, "Cancel", !confirmed);
-                                row(panel, name, confirmed);
+                                row(
+                                    panel,
+                                    "Cancel",
+                                    !confirmed,
+                                    pointer::Target::SystemConfirmRow(false),
+                                );
+                                row(
+                                    panel,
+                                    name,
+                                    confirmed,
+                                    pointer::Target::SystemConfirmRow(true),
+                                );
                             }
                         }
                         let kind = if matches!(*menu, SystemMenu::Confirm { .. }) {
@@ -141,7 +172,7 @@ pub fn render(
         });
 }
 
-fn row(parent: &mut ChildSpawnerCommands, name: &str, selected: bool) {
+fn row(parent: &mut ChildSpawnerCommands, name: &str, selected: bool, target: pointer::Target) {
     let (background, foreground) = if selected {
         (Color::srgb_u8(162, 237, 201), Color::srgb_u8(13, 24, 30))
     } else {
@@ -155,6 +186,9 @@ fn row(parent: &mut ChildSpawnerCommands, name: &str, selected: bool) {
             },
             BackgroundColor(background),
             BorderRadius::all(px(8)),
+            Interaction::default(),
+            FocusPolicy::Block,
+            target,
         ))
         .with_children(|row| label(row, name, 22., foreground));
 }

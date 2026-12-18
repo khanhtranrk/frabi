@@ -1,8 +1,8 @@
 use crate::{
-    GameCard, Layout, Library, Running, Screen, hints, label,
+    GameCard, Layout, Library, Running, Screen, hints, label, pointer,
     textures::{Artwork, Kind},
 };
-use bevy::{prelude::*, ui::widget::NodeImageMode};
+use bevy::{prelude::*, ui::FocusPolicy, ui::widget::NodeImageMode};
 
 const TEXT: Color = Color::srgb(0.95, 0.97, 1.);
 const MUTED: Color = Color::srgb(0.64, 0.71, 0.81);
@@ -95,11 +95,19 @@ pub fn render(
                 .with_children(|bar| {
                     label(bar, "Frabi", 30., TEXT);
                     for (screen, name) in Screen::TABS {
-                        if library.screen == screen {
-                            pill(bar, name);
-                        } else {
-                            label(bar, name, 18., MUTED);
-                        }
+                        bar.spawn((
+                            Node::default(),
+                            Interaction::default(),
+                            FocusPolicy::Block,
+                            pointer::Target::Tab(screen),
+                        ))
+                        .with_children(|tab| {
+                            if library.screen == screen {
+                                pill(tab, name);
+                            } else {
+                                label(tab, name, 18., MUTED);
+                            }
+                        });
                     }
                 });
                 page.spawn((
@@ -185,13 +193,18 @@ fn shelf(parent: &mut ChildSpawnerCommands, library: &Library, layout: &Layout) 
 
 fn tile(parent: &mut ChildSpawnerCommands, game: &GameCard, layout: &Layout, index: usize) {
     parent
-        .spawn((Node {
-            width: px(layout.cover_width),
-            flex_direction: FlexDirection::Column,
-            flex_shrink: 0.,
-            row_gap: px(6),
-            ..default()
-        },))
+        .spawn((
+            Node {
+                width: px(layout.cover_width),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                row_gap: px(6),
+                ..default()
+            },
+            Interaction::default(),
+            FocusPolicy::Block,
+            pointer::Target::Tile(index),
+        ))
         .with_children(|tile| {
             tile.spawn((
                 Node {

@@ -1,5 +1,5 @@
-use crate::{forms::PickerKind, hints, label, modal::Nav};
-use bevy::prelude::*;
+use crate::{forms::PickerKind, hints, label, modal::Nav, pointer};
+use bevy::{prelude::*, ui::FocusPolicy};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -201,6 +201,9 @@ pub fn render(parent: &mut ChildSpawnerCommands, picker: &PickerState) {
                 },
                 BackgroundColor(background),
                 BorderRadius::all(px(6)),
+                Interaction::default(),
+                FocusPolicy::Block,
+                pointer::Target::PickerRow(index),
             ))
             .with_children(|line| label(line, &row.label, 18., color));
     }
