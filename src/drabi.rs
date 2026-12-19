@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use std::{
+    ffi::OsString,
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -50,9 +51,24 @@ pub fn running(program: &Path) -> Result<Running> {
     read(program, &["game", "session", "status"])
 }
 
-pub fn play(program: &Path, id: &str) -> Result<()> {
+pub fn play_args(id: &str, on_exit: &[OsString]) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["game", "session", "start"].map(OsString::from).to_vec();
+    if let Some((program, rest)) = on_exit.split_first() {
+        args.push("--on-exit".into());
+        args.push(program.clone());
+        for arg in rest {
+            args.push("--on-exit-arg".into());
+            args.push(arg.clone());
+        }
+    }
+    args.push("--".into());
+    args.push(id.into());
+    args
+}
+
+pub fn play(program: &Path, id: &str, on_exit: &[OsString]) -> Result<()> {
     let status = Command::new(program)
-        .args(["game", "session", "start", "--", id])
+        .args(play_args(id, on_exit))
         .status()
         .with_context(|| format!("Running {}", program.display()))?;
     ensure!(
@@ -260,6 +276,40 @@ pub fn update(program: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_args_include_on_exit_argv() {
+        let on_exit: Vec<std::ffi::OsString> = ["/usr/bin/frabi", "--drabi", "/usr/bin/drabi"]
+            .iter()
+            .map(|value| std::ffi::OsString::from(*value))
+            .collect();
+        let expected: Vec<std::ffi::OsString> = [
+            "game",
+            "session",
+            "start",
+            "--on-exit",
+            "/usr/bin/frabi",
+            "--on-exit-arg",
+            "--drabi",
+            "--on-exit-arg",
+            "/usr/bin/drabi",
+            "--",
+            "game-1",
+        ]
+        .iter()
+        .map(|value| std::ffi::OsString::from(*value))
+        .collect();
+        assert_eq!(play_args("game-1", &on_exit), expected);
+    }
+
+    #[test]
+    fn play_args_without_on_exit_keep_plain_start() {
+        let expected: Vec<std::ffi::OsString> = ["game", "session", "start", "--", "game-1"]
+            .iter()
+            .map(|value| std::ffi::OsString::from(*value))
+            .collect();
+        assert_eq!(play_args("game-1", &[]), expected);
+    }
 
     #[test]
     fn add_args_include_required_and_optional_fields() {

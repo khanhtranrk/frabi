@@ -28,8 +28,12 @@ use bevy::{
 use clap::Parser;
 use drabi::{GameCard, Running};
 use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
+    ffi::OsString,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use system::SystemAction;
@@ -119,6 +123,37 @@ struct Layout {
 struct Controls {
     action: Arc<Mutex<Option<SystemAction>>>,
     drabi: PathBuf,
+    relaunch: Vec<OsString>,
+    launched: Arc<AtomicBool>,
+}
+
+fn relaunch_args(exe: &Path, drabi: &Path, system: bool) -> Vec<OsString> {
+    let mut args = vec![
+        exe.as_os_str().to_os_string(),
+        "--drabi".into(),
+        drabi.as_os_str().to_os_string(),
+    ];
+    if system {
+        args.push("--system".into());
+    }
+    args
+}
+
+fn play_and_signal(
+    program: &Path,
+    id: &str,
+    on_exit: &[OsString],
+    launched: &AtomicBool,
+) -> Result<()> {
+    drabi::play(program, id, on_exit)?;
+    launched.store(true, Ordering::Relaxed);
+    Ok(())
+}
+
+fn exit_after_launch(controls: Res<Controls>, mut exit: MessageWriter<AppExit>) {
+    if controls.launched.swap(false, Ordering::Relaxed) {
+        exit.write(AppExit::Success);
+    }
 }
 
 fn launch(task: impl FnOnce() -> Result<()> + Send + 'static) {
@@ -159,10 +194,13 @@ fn main() -> Result<()> {
     };
     library.browse();
 
+    let relaunch = relaunch_args(&std::env::current_exe()?, &options.drabi, options.system);
     let action = Arc::default();
     let controls = Controls {
         action: Arc::clone(&action),
         drabi: options.drabi,
+        relaunch,
+        launched: Arc::default(),
     };
     let mut app = App::new();
     app.insert_resource(library)
@@ -196,6 +234,7 @@ fn main() -> Result<()> {
                 pointer::update,
                 navigate,
                 poll_job,
+                exit_after_launch,
                 screens::render.run_if(resource_changed::<Library>.or(resource_changed::<Layout>)),
                 modal::render.run_if(resource_changed::<modal::Modal>),
                 screens::update_focus
@@ -640,7 +679,9 @@ fn navigate(
                 if let Some(game) = library.selected_game() {
                     let id = game.id.clone();
                     let program = controls.drabi.clone();
-                    launch(move || drabi::play(&program, &id));
+                    let on_exit = controls.relaunch.clone();
+                    let launched = Arc::clone(&controls.launched);
+                    launch(move || play_and_signal(&program, &id, &on_exit, &launched));
                 }
             }
             Some(Input::Manage) => {
@@ -754,5 +795,36 @@ mod tests {
         library.replace_games(Vec::new());
         assert!(library.selected_game().is_none());
         assert_eq!(library.selected, 0);
+    }
+
+    #[test]
+    fn relaunch_args_keep_drabi_path_and_system_flag() {
+        let with_system: Vec<std::ffi::OsString> =
+            ["/usr/bin/frabi", "--drabi", "/opt/drabi", "--system"]
+                .iter()
+                .map(|value| std::ffi::OsString::from(*value))
+                .collect();
+        assert_eq!(
+            relaunch_args(Path::new("/usr/bin/frabi"), Path::new("/opt/drabi"), true),
+            with_system
+        );
+        let without_system: Vec<std::ffi::OsString> = ["/usr/bin/frabi", "--drabi", "/opt/drabi"]
+            .iter()
+            .map(|value| std::ffi::OsString::from(*value))
+            .collect();
+        assert_eq!(
+            relaunch_args(Path::new("/usr/bin/frabi"), Path::new("/opt/drabi"), false),
+            without_system
+        );
+    }
+
+    #[test]
+    fn play_signals_only_after_success() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let launched = AtomicBool::new(false);
+        assert!(play_and_signal(Path::new("false"), "id", &[], &launched).is_err());
+        assert!(!launched.load(Ordering::Relaxed));
+        play_and_signal(Path::new("true"), "id", &[], &launched).unwrap();
+        assert!(launched.load(Ordering::Relaxed));
     }
 }

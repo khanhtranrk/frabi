@@ -27,8 +27,8 @@ or navigation behavior.
 
 - Read the game catalog and session status through Drabi's CLI. Drabi owns
   game registration, artwork management, Proton, UMU and playtime.
-- Frabi stays open while starting a game. Urabi owns focus and
-  applies its Station window policy.
+- Frabi exits after a successful game launch and Drabi starts it again after
+  the game session ends; a failed launch stays open.
 - Keep subprocess waits and image decoding off Bevy's update thread.
 - Preserve cover entities when keyboard or controller focus changes within
   a library page, and the selected game ID when reloading the library.

@@ -35,10 +35,9 @@ close_when_unfocused = true
 ```
 
 With both commands installed on PATH, `exec_command = ["frabi"]` is enough.
-Frabi remains open while starting a game. With `close_when_unfocused` enabled,
-Urabi closes Frabi when another window takes focus, including windows opened
-by Drabi's installer or uninstaller. Use the Station shortcut configured in
-Urabi to reopen it.
+Frabi exits after a game launch succeeds, and Drabi starts it again with the
+same options once the game session ends and its lock is released. A failed
+launch keeps Frabi open.
 
 Drabi tracks one managed launch per compositor session. Frabi displays
 **Running** and disables Play while that session is held. Closing Frabi
