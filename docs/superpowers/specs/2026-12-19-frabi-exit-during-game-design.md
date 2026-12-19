@@ -33,8 +33,8 @@ The detached launcher waiter (`__wait-runner`) receives the command when it is
 present. After the `__session-run` child finishes (game, wineserver cleanup and
 lifecycle hooks), the waiter closes the inherited lease descriptors so the
 session lock is released and `session status` reports `idle`, then spawns the
-on-exit command detached (`setsid`, null stdio) without waiting for it, and
-exits. Spawn failures are printed as a warning to the launch log. The command
+on-exit command detached (`setsid`, null stdin, stdout and stderr on the launch
+log) without waiting for it, and exits. Spawn failures are printed as a warning to the launch log. The command
 does not run when `session start` fails before the waiter starts.
 
 ### Frabi
