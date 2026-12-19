@@ -1,8 +1,8 @@
 # Architecture and integration
 
 Frabi is a single Bevy application. Drabi manages Windows game execution and
-owns the configuration and data that feed the game library. The compositor
-controls focus and the lifetime of the Frabi window.
+owns the configuration and data that feed the game library. Frabi exits while
+a game runs and Drabi starts it again when the managed session ends.
 
 ## Drabi CLI contract
 
@@ -10,7 +10,7 @@ controls focus and the lifetime of the Frabi window.
 | --- | --- |
 | `drabi game library` | JSON array with game ID and name, optional local artwork paths, installation metadata, playtime and recent history |
 | `drabi game session status` | JSON value `"idle"`, `{"game":"<id>"}`, or `"busy"` for the current compositor |
-| `drabi game session start -- <id>` | Starts a detached managed launch and writes its log path to stdout |
+| `drabi game session start -- <id>` | Starts a detached managed launch and writes its log path to stdout; `--on-exit` names a command to run after the session lock is released |
 | `drabi game add --id ... --name ... --exe ... --runtime ...` | Registers an installed game |
 | `drabi game install <installer> ...` | Runs an installer and registers the game |
 | `drabi game artwork <id>` | Refreshes cached artwork |

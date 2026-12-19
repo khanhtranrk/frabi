@@ -61,8 +61,8 @@ awk -v asset="$asset" '$2 == asset' SHA256SUMS | sha256sum --check &&
 Frabi runs on Linux and needs a graphical session, a working GPU driver,
 Rust 1.89 or newer, pkg-config, and the libudev, libasound, Wayland and
 xkbcommon development headers to build.
-Use [Drabi v0.1.3](https://github.com/khanhtranrk/drabi/releases/tag/v0.1.3)
-or a build that provides `drabi game library` and `drabi game session status`.
+Use a Drabi build that provides `drabi game library`,
+`drabi game session status`, and `drabi game session start --on-exit`.
 
 ```sh
 cargo build --locked
